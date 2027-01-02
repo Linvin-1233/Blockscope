@@ -376,7 +376,7 @@ impl PaletteTables {
             for (slot, state) in used {
                 let id = states.binary_search(&state).expect("indexed palette state");
                 let id = u32::try_from(id)
-                    .map_err(|_| crate::MeshError::limit("too many DDA states"))?;
+                    .map_err(|_| crate::MeshError::limit("too many surface states"))?;
                 let block = catalog.resolve(state);
                 let cache = cache_vec(block.model.quads.len(), &mut charge)?;
                 let prepared = prepare_block(slot, state, id, block, cache);

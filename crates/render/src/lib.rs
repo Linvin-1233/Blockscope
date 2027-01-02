@@ -3,7 +3,6 @@
 mod backend;
 pub mod band;
 mod camera;
-pub mod dda;
 mod depth;
 mod error;
 #[cfg(test)]
@@ -15,6 +14,8 @@ mod options;
 mod png;
 #[cfg(test)]
 mod pull_tests;
+#[cfg(test)]
+mod raster_reference;
 mod rasterizer;
 #[cfg(test)]
 #[path = "../tests/support/mod.rs"]

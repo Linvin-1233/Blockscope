@@ -8,7 +8,6 @@ use blockscope_mesh::{
 use blockscope_render::{
     LightingProfile, RenderBackend, RenderOptions,
     band::{BandLayout, BandRenderer, Rows},
-    dda::DdaRenderer,
     render_mesh_with_textures,
 };
 use blockscope_scene::{BlockStateKey, Scene};
@@ -97,7 +96,7 @@ fn transparent_inputs_give_unlit_opaque_depth_with_distinct_layer_counts() {
 }
 
 #[test]
-fn projected_pixel_centers_match_across_blocks_streams_bands_and_dda() {
+fn projected_pixel_centers_match_across_blocks_streams_and_bands() {
     let (scene, mut options) = view();
     let mut textures = TextureSet::new();
     let sky = (0..4).flat_map(|i| [200 * (i % 2), 200 * (i / 2), 32, 0]);
@@ -116,24 +115,9 @@ fn projected_pixel_centers_match_across_blocks_streams_bands_and_dda() {
         let mesh = build_mesh(&scene, &surface, &Default::default()).unwrap();
         let full = render_mesh_with_textures(&scene, &mesh, &options, &textures).unwrap();
         let layout = BandLayout::new(&options, 5).unwrap();
-        let mut rays = vec![];
-        DdaRenderer::new(
-            &scene,
-            &surface,
-            Some(&textures),
-            &options,
-            Default::default(),
-        )
-        .unwrap()
-        .render(Rows::new(layout, |row: &[u8]| {
-            rays.extend_from_slice(row);
-            Ok(())
-        }))
-        .unwrap();
         // Phase-zero projection at the four internal centers of output pixel (22, 5).
         let offset = 4 * (5 * 32 + 22);
-        assert_eq!(&rays[offset..offset + 4], witness);
-        assert_eq!(full.rgba, rays);
+        assert_eq!(&full.rgba[offset..offset + 4], witness);
 
         let merged = build_mesh_with_options(
             &scene,

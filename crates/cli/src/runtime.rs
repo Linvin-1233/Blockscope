@@ -3,12 +3,8 @@
 use crate::capacity::Capacity;
 use crate::{AssetArgs, CliError, read_file_limited};
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
-use blockscope_entity::EntityCatalog;
-use blockscope_entity_mesh::{
-    EntityContentOptions, EntityMeshLimits, PreparedEntityMesh, ScenePreparationOptions,
-    SceneRenderReport, collect_block_states, prepare_entity_mesh, prepare_scene_mesh,
-};
-use blockscope_material::{AssetSource, MaterialSet, MaterialSnapshot, TextureFilter, TextureSet};
+use blockscope_entity_mesh::{ScenePreparationOptions, SceneRenderReport, prepare_scene_mesh};
+use blockscope_material::{AssetSource, MaterialSet, TextureFilter, TextureSet};
 use blockscope_mesh::{Mesh, MeshLimits, PageProgress, Rgba};
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
@@ -29,8 +25,7 @@ mod portal_tests;
 pub(crate) mod preparation;
 mod streaming;
 pub(crate) use content::{
-    empty_render_report, note_ignored_block_entity_nbt, print_content_diagnostics,
-    render_report_json,
+    note_ignored_block_entity_nbt, print_content_diagnostics, render_report_json,
 };
 pub(crate) use streaming::{can_pull, render_stream_pages, stream_backend, stream_view};
 
@@ -458,23 +453,6 @@ pub(crate) fn warn_forced(force: bool) {
     }
 }
 
-/// Resolve every block state used by the scene once, so meshing and rendering
-/// share one immutable material set.
-pub(crate) fn material_snapshot(
-    scene: &Scene,
-    materials: &MaterialSet,
-    content: EntityContentOptions,
-) -> MaterialSnapshot {
-    let entity_states = if content.include_entities {
-        EntityCatalog::builtin()
-            .map(|catalog| collect_block_states(scene, catalog))
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    materials.snapshot_for_scene(scene, entity_states)
-}
-
 pub(crate) fn load_materials(args: &AssetArgs) -> Result<Option<MaterialSet>, CliError> {
     let mut source = AssetSource::new();
     if let Some(path) = &args.client_jar {
@@ -570,30 +548,6 @@ pub(crate) fn prepare_scene_with_progress(
     })
 }
 
-pub(crate) fn build_scene_entity_mesh(
-    scene: &Scene,
-    materials: Option<&MaterialSet>,
-    materials_snapshot: Option<&MaterialSnapshot>,
-    mesh_limits: &MeshLimits,
-    content: EntityContentOptions,
-) -> Result<PreparedEntityMesh, CliError> {
-    let prepared = prepare_entity_mesh(
-        scene,
-        materials,
-        materials_snapshot,
-        &EntityMeshLimits::from(mesh_limits),
-        content,
-        256 * 1024 * 1024,
-    )
-    .map_err(|error| CliError::input(error.to_string()))?;
-    if !prepared.suppressed_blocks.is_empty() {
-        return Err(CliError::input(
-            "DDA_REPLACEMENT_UNSUPPORTED: block-entity replacement geometry requires --backend cpu",
-        ));
-    }
-    Ok(prepared)
-}
-
 pub(crate) fn load_render_scene(path: &Path, args: crate::LimitArgs) -> Result<Scene, CliError> {
     let mut limits = decode_limits(args.force_limits, args.ignore_block_entity_nbt);
     // A bounded stream may contain much more invisible data than the 512 MiB
@@ -641,6 +595,7 @@ fn load_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use blockscope_entity_mesh::EntityMeshLimits;
 
     #[test]
     fn view_batch_budget_keeps_default_resolutions_fully_parallel() {

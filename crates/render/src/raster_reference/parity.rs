@@ -1,11 +1,10 @@
 use super::reference::{compose, trace};
 use super::*;
-use crate::dda::{DdaLimits, DdaRenderer, render::Worker};
 use blockscope_mesh::{
     BlockCatalog, BlockModel, FaceDirection, ModelQuad, NO_TEXTURE, RenderLayer, ResolvedBlock,
     Rgba,
 };
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::rasterizer::trace::{Fragment, fragments};
 
@@ -27,7 +26,6 @@ fn replay(input: &[Fragment], average: bool) -> (Vec<(usize, usize, usize)>, [u8
             rgba: h.rgba.map(f64::from),
             opaque: h.solid,
             order: h.id,
-            uv: [0.; 2],
         })
         .collect::<Vec<_>>();
     (
@@ -120,44 +118,27 @@ fn assert_coverage(s: &Scene, o: &RenderOptions, witnesses: &[(u32, u32, [u8; 4]
     let catalog = ColorBlockCatalog::default();
     let mesh = build_mesh(s, &catalog, &MeshLimits::default()).unwrap();
     let cpu = crate::render_mesh(s, &mesh, o).unwrap();
-    let r = DdaRenderer::new(s, &catalog, None, o, DdaLimits::default()).unwrap();
-    let budget = Mutex::new(r.budget.clone());
-    let mut worker = Worker::new(&r, &budget).unwrap();
-    let mut mismatches = Vec::new();
+    let camera = Camera::new(&s.bounds, o).unwrap();
     for y in 0..o.height {
         for x in 0..o.width {
             let i = 4 * (y * o.width + x) as usize;
             let raster = &cpu.rgba[i..i + 4];
-            let hits = trace(&mesh, &r.camera, o, None, x, y);
+            let hits = trace(&mesh, &camera, o, None, x, y);
             let expected = compose(&hits, [0.; 4]);
-            let actual = worker.sample(&r, x, y, &budget).unwrap();
             // Test the entire silhouette, including rays just outside the scene.
             assert_eq!(raster[3], expected[3], "references disagree at {x},{y}");
-            if actual[3] != expected[3] {
-                mismatches.push((x, y));
-            }
         }
     }
-    assert_eq!(
-        mismatches.len(),
-        0,
-        "DDA coverage differs at {mismatches:?}"
-    );
     for &(x, y, rgba) in witnesses {
         let i = 4 * (y * o.width + x) as usize;
-        let hits = trace(&mesh, &r.camera, o, None, x, y);
+        let hits = trace(&mesh, &camera, o, None, x, y);
         assert_eq!(&cpu.rgba[i..i + 4], rgba, "CPU at {x},{y}");
         assert_eq!(compose(&hits, [0.; 4]), rgba, "reference at {x},{y}");
-        assert_eq!(
-            worker.sample(&r, x, y, &budget).unwrap(),
-            rgba,
-            "DDA at {x},{y}"
-        );
     }
 }
 
 #[test]
-fn ordinary_pixels_and_hits_match_both_references() {
+fn ordinary_pixels_match_independent_rays_or_fragment_replay() {
     let s = scene(vec![region(
         "mixed",
         [-1, 0, -1],
@@ -181,61 +162,21 @@ fn ordinary_pixels_and_hits_match_both_references() {
             elevation: 23.,
             ..options()
         };
-        let r = DdaRenderer::new(&s, &catalog, None, &o, DdaLimits::default()).unwrap();
-        let b = Mutex::new(r.budget.clone());
-        let mut worker = Worker::new(&r, &b).unwrap();
-        let identities = super::texture::identities(&r, &m);
+        let camera = Camera::new(&s.bounds, &o).unwrap();
         let cpu = crate::render_mesh(&s, &m, &o).unwrap();
-        let mut differences = 0;
-        let mut causes = [0; 2];
-        let mut union = 0;
-        let mut max_delta = [0; 4];
-        let mut coverage = 0;
-        let mut worst = (0, 0);
         for y in 0..o.height {
             for x in 0..o.width {
-                let hits = trace(&m, &r.camera, &o, None, x, y);
+                let hits = trace(&m, &camera, &o, None, x, y);
                 let expected = compose(&hits, [0.; 4]);
                 let i = 4 * (y * o.width + x) as usize;
                 let raster: [u8; 4] = cpu.rgba[i..i + 4].try_into().unwrap();
-                let proof = exceptions(&m, &r.camera, &o, x, y, raster);
-                let actual = worker.sample(&r, x, y, &b).unwrap();
-                for j in 0..4 {
-                    let d = actual[j].abs_diff(raster[j]);
-                    if d > *max_delta.iter().max().unwrap() {
-                        worst = (x, y);
-                    }
-                    max_delta[j] = max_delta[j].max(d);
-                }
-                coverage += usize::from((actual[3] > 0) != (raster[3] > 0));
-                if proof.contains(&true) {
-                    for j in 0..causes.len() {
-                        causes[j] += usize::from(proof[j]);
-                    }
-                    union += 1;
-                }
+                let proof = exceptions(&m, &camera, &o, x, y, raster);
                 assert!(
-                    close(actual, expected),
-                    "{x},{y} yaw {yaw}: {actual:?} vs {expected:?}"
+                    close(expected, raster) || proof.contains(&true),
+                    "{x},{y} yaw {yaw}: {expected:?} vs CPU {raster:?}"
                 );
-                assert!(
-                    close(actual, raster) || proof.contains(&true),
-                    "{x},{y} yaw {yaw}: {actual:?} vs CPU {raster:?}"
-                );
-                differences += usize::from(actual != raster);
-                assert_eq!(worker.hits.len(), hits.len(), "{x},{y} yaw {yaw}");
-                for (a, h) in worker.hits.iter().zip(&hits) {
-                    assert_eq!(a.opaque, h.opaque);
-                    assert!((a.depth - h.depth).abs() < 1e-8);
-                    assert_eq!(identities[&a.order], h.order);
-                    assert!(a.uv.iter().zip(h.uv).all(|(u, v)| (*u - v).abs() < 1e-4));
-                }
             }
         }
-        println!(
-            "yaw {yaw}: {differences}/{} raw CPU pixel differences, max {max_delta:?} at {worst:?}, coverage {coverage}, witnesses {causes:?}, union {union}",
-            o.width * o.height
-        );
     }
 }
 
@@ -348,9 +289,6 @@ fn opaque_wins_coplanar_overlap_but_not_a_nearer_translucent_sheet() {
         let (pixels, stats) = spilled_bands(&s, &mesh, &o);
         assert!(stats.spool_bytes > 0);
         assert!(cpu.rgba == pixels);
-        let r = DdaRenderer::new(&s, &layers, None, &o, DdaLimits::default()).unwrap();
-        let budget = Mutex::new(r.budget.clone());
-        let mut worker = Worker::new(&r, &budget).unwrap();
         // Test the entire overlap. At (26, 3), coplanar depths differed by one ulp.
         for y in 3..50 {
             for x in 19..54 {
@@ -360,56 +298,13 @@ fn opaque_wins_coplanar_overlap_but_not_a_nearer_translucent_sheet() {
                     expected,
                     "CPU {x},{y} offset {offset}"
                 );
-                let pixel = worker.sample(&r, x, y, &budget).unwrap();
-                assert_eq!(
-                    pixel, expected,
-                    "{x},{y} offset {offset}, {:?}",
-                    worker.hits
-                );
             }
         }
     }
 }
 
 #[test]
-fn folded_translucent_face_has_two_distinct_intersections() {
-    struct Fold;
-    impl BlockCatalog for Fold {
-        fn resolve(&self, s: &BlockStateKey) -> ResolvedBlock {
-            let mut model = Sheets {
-                crossing: false,
-                left: 0.,
-            }
-            .resolve(s);
-            let face = &mut Arc::make_mut(&mut model.model).quads[0];
-            face.vertices = [[0., 4., 0.], [0., 12., 16.], [16., 4., 16.], [16., 12., 0.]];
-            face.normal = [0., 1., 0.];
-            face.face = FaceDirection::Up;
-            model
-        }
-    }
-    let s = scene(vec![region("fold", [0; 3], [1; 3], &["test:red"], &[0])]);
-    let o = RenderOptions {
-        yaw: 0.,
-        elevation: 0.25f32.atan().to_degrees(),
-        camera_target: Some([0.5, 0.325, 0.5]),
-        ..options()
-    };
-    let m = build_mesh(&s, &Fold, &Default::default()).unwrap();
-    let r = DdaRenderer::new(&s, &Fold, None, &o, Default::default()).unwrap();
-    let b = Mutex::new(r.budget.clone());
-    let mut w = Worker::new(&r, &b).unwrap();
-    let pixel = w.sample(&r, 30, 26, &b).unwrap();
-    let reference = trace(&m, &r.camera, &o, None, 30, 26);
-    assert_eq!(w.hits.len(), 2);
-    assert!(w.hits[0].depth + 0.1 < w.hits[1].depth);
-    assert_eq!(reference.len(), 2);
-    assert!(close(pixel, compose(&reference, [0.; 4])));
-    assert_eq!(pixel[3], 192);
-}
-
-#[test]
-fn exact_translucent_edges_match_both_references_in_memory_and_on_disk() {
+fn exact_translucent_edges_match_independent_rays_in_memory_and_on_disk() {
     let s = scene(vec![region("plane", [0; 3], [1; 3], &["test:red"], &[0])]);
     let cat = Sheets {
         crossing: false,
@@ -428,11 +323,9 @@ fn exact_translucent_edges_match_both_references_in_memory_and_on_disk() {
             camera_target: Some([0.5 + offset, 0.5, 0.5]),
             ..options()
         };
-        let r = DdaRenderer::new(&s, &cat, None, &o, DdaLimits::default()).unwrap();
-        let edge = r.camera.project([8.125 / 16., 0., 0.5])[0];
+        let camera = Camera::new(&s.bounds, &o).unwrap();
+        let edge = camera.project([8.125 / 16., 0., 0.5])[0];
         assert_eq!(edge as f32, 32.5);
-        let budget = Mutex::new(r.budget.clone());
-        let mut worker = Worker::new(&r, &budget).unwrap();
         let cpu = crate::render_mesh(&s, &mesh, &o).unwrap();
         let mut stream =
             crate::StreamingRenderer::with_translucent_budget(&s, &o, None, 1).unwrap();
@@ -441,7 +334,7 @@ fn exact_translucent_edges_match_both_references_in_memory_and_on_disk() {
         let (bands, _) = spilled_bands(&s, &mesh, &o);
         for y in 0..o.height {
             for x in 0..o.width {
-                let expected = compose(&trace(&mesh, &r.camera, &o, None, x, y), [0.; 4]);
+                let expected = compose(&trace(&mesh, &camera, &o, None, x, y), [0.; 4]);
                 if (x, y) == (32, 47) {
                     assert_eq!(
                         expected,
@@ -452,8 +345,6 @@ fn exact_translucent_edges_match_both_references_in_memory_and_on_disk() {
                         }
                     );
                 }
-                let actual = worker.sample(&r, x, y, &budget).unwrap();
-                assert_eq!(actual, expected, "DDA {x},{y}, edge {edge}");
                 let i = 4 * (x + y * o.width) as usize;
                 for (path, image) in [
                     ("table", &cpu.rgba),
@@ -554,9 +445,5 @@ fn translucent_diagonal_matches_and_sort_and_precision_differences_have_witnesse
             close(compose(&replay, [0.; 4]), raster),
             "CPU replay case {case}"
         );
-        let r = DdaRenderer::new(&s, &cat, None, &o, DdaLimits::default()).unwrap();
-        let b = Mutex::new(r.budget.clone());
-        let mut worker = Worker::new(&r, &b).unwrap();
-        assert!(close(worker.sample(&r, x, y, &b).unwrap(), expected));
     }
 }

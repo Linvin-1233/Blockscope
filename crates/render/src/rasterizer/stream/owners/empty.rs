@@ -1,5 +1,27 @@
-//! Attach DDA strides to empty cells, reusing the owner grid.
-use crate::dda::Occupancy;
+//! Attach traversal strides to empty cells, reusing the owner grid.
+
+fn bit(p: [i32; 3]) -> u64 {
+    let [x, y, z] = p.map(|n| n.rem_euclid(16) / 4);
+    1u64 << (x + 4 * (z + 4 * y))
+}
+#[derive(Default)]
+pub(super) struct PageOccupancy(u64);
+
+impl PageOccupancy {
+    pub(super) fn mark(&mut self, p: [i32; 3]) {
+        self.0 |= bit(p);
+    }
+
+    pub(super) fn step(&self, p: [i32; 3]) -> i32 {
+        if self.0 == 0 {
+            16
+        } else if self.0 & bit(p) == 0 {
+            4
+        } else {
+            1
+        }
+    }
+}
 
 pub(super) const AIR: u8 = 255;
 pub(in crate::rasterizer::stream) const EMPTY_FOUR: u8 = 254;
@@ -19,7 +41,7 @@ fn classify_slab(cells: &mut [u8], sx: usize, sz: usize) {
     for y in (0..sy).step_by(16) {
         for z in (0..sz).step_by(16) {
             for x in (0..sx).step_by(16) {
-                let mut mask = Occupancy::default();
+                let mut mask = PageOccupancy::default();
                 let rows = (y..(y + 16).min(sy)).flat_map(|b| {
                     (z..(z + 16).min(sz)).map(move |c| (b, c, x + sx * (c + sz * b)))
                 });
