@@ -3,6 +3,8 @@
 - [x] Measure 12 scenes at 1024 and 4K, including launch and teardown.
 - [x] Overlap catalog and archive initialization: 12 scenes, 5 pairs per size,
   geometric mean wall time down 11.56% at 1024 and 5.50% at 4K.
+- [x] Preserve byte rounding around all half steps. Across 12 scenes at both
+  sizes, widening the final addition saved 4.06% over 7 pairs.
 - [ ] Check PNG bytes, diagnostics, elapsed time and peak memory against main.
 - [ ] Run the workspace check and build the wasm32 worker.
 

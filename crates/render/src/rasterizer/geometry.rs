@@ -136,5 +136,17 @@ pub(super) fn dot3(left: [f64; 3], right: [f64; 3]) -> f64 {
 }
 
 pub(super) fn to_u8(value: f32) -> u8 {
-    (value.clamp(0.0, 1.0) * 255.0).round() as u8
+    // Keep the original f32 product. Widen before adding half so even
+    // the f32 immediately below 0.5 truncates to zero.
+    (f64::from(value.clamp(0.0, 1.0) * 255.0) + 0.5) as u8
+}
+
+#[test]
+fn byte_conversion_preserves_half_steps() {
+    for byte in 0u8..255 {
+        let half = (f32::from(byte) + 0.5) / 255.0;
+        for value in [half.next_down(), half, half.next_up()] {
+            assert_eq!(to_u8(value), (value * 255.0).round() as u8, "{value}");
+        }
+    }
 }
