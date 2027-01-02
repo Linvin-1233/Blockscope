@@ -208,7 +208,7 @@ fn center_billboard_keeps_a_subpixel_front_without_widening_it_with_side_faces()
     };
     let (image, _) = StreamingRenderer::pull_prepared(&options, &prepared, None).unwrap();
     // The 0.1625-pixel square covers just the center sample. Its depth is invisible.
-    for (i, pixel) in image.rgba.chunks_exact(4).enumerate() {
+    for (i, pixel) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (i % 65, i / 65);
         assert_eq!(pixel[3] != 0, (x, y) == (32, 32), "{x},{y}");
     }
