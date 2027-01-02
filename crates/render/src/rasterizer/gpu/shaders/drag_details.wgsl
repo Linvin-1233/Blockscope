@@ -176,7 +176,14 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                     if(det==0.){continue;}
                     s=select(side,dot(delta,p),k==1u)/det;
                     let h=cross(delta,u);
-                    t=select(dot(dir,h),-side,k==1u)/det;
+                    t=dot(dir,h)/det;
+                    // Keep each triangle's original interpolation inside the
+                    // face. At the diagonal only the shared test owns coverage.
+                    if(k==1u){
+                        let boundary=-side/det;
+                        if(boundary<0.){continue;}
+                        t=select(t,boundary,t<0.);
+                    }
                     advance=dot(v,h)/det;
                 }
                 let w=1.-s-t;
