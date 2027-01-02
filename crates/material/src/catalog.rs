@@ -242,9 +242,10 @@ impl MaterialSet {
                 },
             };
         }
-        if let Some(model) =
-            crate::sign::build_sign_model(state, &self.source, &mut self.textures.borrow_mut())
-        {
+        let sign =
+            crate::sign::build_sign_model(state, &self.source, &mut self.textures.borrow_mut());
+        if let Some(mut model) = sign {
+            self.apply_cutout(&mut model, style.layer);
             return Resolution {
                 info: Some(MaterialInfo {
                     kind: MaterialKind::Fallback,

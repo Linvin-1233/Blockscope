@@ -146,6 +146,7 @@ impl SignGeometry {
                 root,
             );
         }
+        let chains = output.quads.len();
         if self.attached && !self.wall {
             add_cube(
                 &mut output,
@@ -169,6 +170,12 @@ impl SignGeometry {
                     );
                 }
             }
+        }
+        // Each zero-depth cube emits opposite windings. The sign atlas has
+        // only one chain sprite; the usual cube back rectangle is empty.
+        for [front, back] in output.quads[chains..].as_chunks_mut::<2>().0 {
+            back.uv = front.uv;
+            back.uv.reverse();
         }
         output
     }

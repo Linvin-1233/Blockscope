@@ -28,6 +28,7 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Hanging signs using legacy textures now show their chains from both sides. Gaps between links reveal the blocks behind them instead of punching transparent holes through the image.
 - Camera-facing block, item and text displays now rotate as whole models around their entity positions. Vertical mode keeps the saved pitch and horizontal mode keeps the saved yaw, as in Minecraft. This restores missing surfaces such as rails and removes stray lines across glass. Outlines, placement and shading can change.
 - A block entity with a missing or invalid position no longer stops the whole render. The CLI reports how many it skipped. Signs without a valid position appear blank.
 - `--force-limits` now carries the requested page budget into double-chest lookups. Local size errors retain their codes and explain when a trusted file can be retried with higher limits.
