@@ -578,7 +578,9 @@ impl<'a> Index<'a> {
                 .samples
                 .collect_pass(&mut tile, t, |k, depth, color, additive| {
                     if t.large {
-                        p.tail[k].large = p.tail[k].large.min(depth);
+                        // Entity samples already passed the final opaque test,
+                        // including eyes at equal depth. Replay must sort by ray.
+                        p.tail[k].large = f64::NEG_INFINITY;
                     }
                     let list = &mut p.glass[k];
                     if list.len() == PREFIX {
@@ -609,7 +611,8 @@ impl<'a> Index<'a> {
                 for (d, h) in scratch.depths.iter_mut().zip(&p.hits) {
                     *d = h.depth;
                 }
-                if scratch.depths.iter().all(|&d| d <= near) {
+                // A later eye pass can still contribute at the opaque depth.
+                if scratch.depths.iter().all(|&d| d < near) {
                     break;
                 }
             }
