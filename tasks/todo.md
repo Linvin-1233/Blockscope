@@ -1,3 +1,11 @@
+## Continuous CPU rendering
+
+- [x] Measure consecutive textured PNG jobs and process/thread combinations.
+- [x] Reject inflated archive reuse (about 1% faster) and measure pool creation.
+  Keeping the configured CPU pool alive reduced thread starts from 87.1 to
+  2.7 per 1024 image. Explicit overrides live only for the request.
+- [ ] Compare working buffers and decoded resources; verify output, RSS and scaling.
+
 ## Built-in catalog startup
 
 - [x] Merge #75 and measure catalog parsing, validation and model use.

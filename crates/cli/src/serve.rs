@@ -192,6 +192,10 @@ pub fn run(args: ServeArgs, line_limit: usize) -> Result<(), CliError> {
     let mut cache: Vec<CachedScene> = Vec::new();
     let cache_limit = args.cache as usize;
     let cache_bytes = cache_budget(args.cache_bytes, &capacity);
+    // Keep only the configured pool alive between jobs. Stages with the
+    // same effective thread count share its lazy workers.
+    let _workers =
+        blockscope_parallel::Workers::new(blockscope_scene::worker_count(args.threads, usize::MAX));
     let mut context = ServeContext {
         default_content: args.content.options(),
         materials,
@@ -460,6 +464,11 @@ fn process(
         options.validate().map_err(CliError::from)?;
     }
 
+    // A request override shares a pool across its stages, but cannot leave
+    // an extra pool resident after the request.
+    let _workers = request.threads.map(|threads| {
+        blockscope_parallel::Workers::new(blockscope_scene::worker_count(threads, usize::MAX))
+    });
     png::render(request, cache, context, view_options, started)
 }
 
