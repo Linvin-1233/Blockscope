@@ -8,7 +8,12 @@
   took 874 ms. All 15 real-scene comparisons stayed within tolerance.
   Three of 42 layouts missed strict parity by 0.05–0.20 ms.
 - [x] Check the workspace and build the wasm32 worker.
-- [ ] Full suite deferred under the stop condition for B3.
+- [x] Compare `42fb89ff` with `756d3f30`: all 186 PNGs matched, geometric
+  mean time fell 3.54% and peak RSS fell 0.58%. None of 13 outliers still
+  exceeded both 3% and 1 ms over 15 alternating pairs.
+- [x] Measure 16 to 16,384 shapes in 786,432 cells at 4K 2×. Dry models
+  took 1.71–5.88% longer; submerged models took 59.47–70.25% less time.
+- [ ] Merge upstream/main through #73 and check the workspace.
 
 ## Waterlogged models
 
