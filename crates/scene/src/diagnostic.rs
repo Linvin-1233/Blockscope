@@ -19,6 +19,7 @@ impl DiagnosticSeverity {
 /// Stable diagnostic codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiagnosticCode {
+    MissingBlockEntityPosition { skipped: usize },
     OutOfBoundsBlockEntity,
     DuplicateBlockEntity,
     MissingBlockEntityId,
@@ -36,6 +37,7 @@ impl DiagnosticCode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OutOfBoundsBlockEntity => "OUT_OF_BOUNDS_BLOCK_ENTITY",
+            Self::MissingBlockEntityPosition { .. } => "MISSING_BLOCK_ENTITY_POSITION",
             Self::DuplicateBlockEntity => "DUPLICATE_BLOCK_ENTITY",
             Self::MissingBlockEntityId => "MISSING_BLOCK_ENTITY_ID",
             Self::MissingEntityId => "MISSING_ENTITY_ID",

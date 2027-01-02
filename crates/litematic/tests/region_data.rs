@@ -314,14 +314,30 @@ fn missing_block_entity_id_is_diagnostic() {
 }
 
 #[test]
-fn rejects_malformed_block_entity() {
-    let mut lists = RegionLists::default();
-    lists
-        .tile_entities
-        .push(compound_payload(&string("id", "minecraft:chest")));
+fn skips_only_block_entities_without_a_valid_position() {
+    let nested = block_entity("minecraft:sign", [0, 0, 0]);
+    let missing = compound_payload(&named(10, "components", &nested));
+    for version in [1, 7] {
+        let mut lists = RegionLists::default();
+        let valid = if version == 1 {
+            lists
+                .tile_entities
+                .push(compound_payload(&named(10, "TileNBT", &missing)));
+            v1_block_entity("minecraft:chest", [1, 0, 0])
+        } else {
+            lists.tile_entities.push(missing.clone());
+            block_entity("minecraft:chest", [1, 0, 0])
+        };
+        lists.tile_entities.push(valid);
 
-    let error = parse_region_with_lists(7, [2, 2, 2], &lists).unwrap_err();
-    assert_eq!(error.code, LitematicErrorCode::InvalidBlockEntity);
+        let data = parse_region_with_lists(version, [2, 2, 2], &lists).unwrap();
+        assert_eq!(data.block_entities.len(), 1);
+        assert_eq!(data.block_entities[0].id, "minecraft:chest");
+        assert!(data.diagnostics.iter().any(|d| {
+            d.code.as_str() == "MISSING_BLOCK_ENTITY_POSITION"
+                && d.severity == DiagnosticSeverity::Warning
+        }));
+    }
 }
 
 #[test]

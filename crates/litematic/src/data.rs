@@ -355,6 +355,7 @@ fn parse_block_entities(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Vec<BlockEntity>, LitematicError> {
     let mut by_position: BTreeMap<[u32; 3], BlockEntity> = BTreeMap::new();
+    let mut skipped = 0;
 
     for (index, value) in block_entities.values.into_iter().enumerate() {
         let compound = match value {
@@ -399,12 +400,10 @@ fn parse_block_entities(
             (raw_position, compound, None)
         };
 
-        let raw_position = raw_position.ok_or_else(|| {
-            invalid_block_entity(
-                region_name,
-                format!("block entity {index} is missing a valid x/y/z position"),
-            )
-        })?;
+        let Some(raw_position) = raw_position else {
+            skipped += 1;
+            continue;
+        };
 
         let Some(position) = to_local_position(raw_position, size_abs) else {
             diagnostics.push(
@@ -455,6 +454,18 @@ fn parse_block_entities(
         }
     }
 
+    if skipped > 0 {
+        diagnostics.push(
+            Diagnostic::new(
+                DiagnosticCode::MissingBlockEntityPosition { skipped },
+                DiagnosticSeverity::Warning,
+                format!(
+                    "block entities skipped because of missing or invalid positions: {skipped}"
+                ),
+            )
+            .with_region(region_name),
+        );
+    }
     Ok(by_position.into_values().collect())
 }
 

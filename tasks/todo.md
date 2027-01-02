@@ -13,7 +13,7 @@
   exceeded both 3% and 1 ms over 15 alternating pairs.
 - [x] Measure 16 to 16,384 shapes in 786,432 cells at 4K 2×. Dry models
   took 1.71–5.88% longer; submerged models took 59.47–70.25% less time.
-- [ ] Merge upstream/main through #73 and check the workspace.
+- [x] Merge upstream/main through #73 and run `cargo xtask check`.
 
 ## Waterlogged models
 
@@ -35,6 +35,11 @@
   Over 15 pairs, Hell changed by −0.09%/+0.58%, stress by +1.69% (slower
   in all pairs) and glass by −0.33%. Wet 4K 2× took 371 ms vs 21.49 s.
   All 404 small scenes still matched both references. `cargo xtask check` passed.
+
+## Block entity positions
+
+- [x] Skip block entities without valid positions in v1 and modern files, keep
+  valid entries, and report one count per region and one total on the CLI.
 
 ## Local 8K stills
 
