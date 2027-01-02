@@ -1,3 +1,5 @@
+#[path = "packet/proof.rs"]
+mod proof;
 use super::*;
 mod beam;
 pub(super) mod columns;
@@ -114,7 +116,7 @@ impl Packet {
         // placements can establish the opaque ray limit before stepping cells.
         let deferred = solid
             && g.textures
-                .is_some_and(TextureSet::has_entity_texture_passes);
+                .is_some_and(|set| g.entities.as_ref().unwrap().deferred(set, &self.scratch));
         self.owners.clear();
         self.overflow.clear();
         self.first_missing = i64::MAX;
@@ -233,7 +235,7 @@ impl Packet {
                     s.cells = before;
                 }
             }
-            self.flush(g, f64::NEG_INFINITY);
+            self.flush(g, f64::NEG_INFINITY, s);
             std::mem::swap(&mut self.projected, &mut self.replay_cache);
             self.reverse = false;
         }
@@ -678,84 +680,6 @@ impl Packet {
                 }
             }
         }
-    }
-    fn certify(&mut self, g: &Grid, near: f64, s: &mut Stats) {
-        if !self.sheets.is_empty() {
-            self.expand_sheets(g);
-        }
-        let mut bound = near - 3.;
-        for &(z, _, _) in &self.scratch.pending {
-            bound = bound.min(z);
-        }
-        if !self.scratch.roots.is_empty() {
-            let min = self.origin.map(|v| v as i32);
-            let max = [min[0] + self.w as i32 - 1, min[1] + self.h as i32 - 1];
-            bound = bound.min(g.entities.as_ref().unwrap().planes.nearest(
-                &self.scratch.roots,
-                &g.camera,
-                min,
-                max,
-            ));
-        }
-        self.prove(g, bound, usize::MAX, s, false);
-    }
-    fn prove(&mut self, g: &Grid, near: f64, seq: usize, s: &mut Stats, entities: bool) {
-        self.next = 0;
-        let range = self.sample..self.sample + self.w * self.h;
-        for ((list, hit), tail) in self.glass[range.clone()]
-            .iter_mut()
-            .zip(&mut self.hits[range.clone()])
-            .zip(&self.tail[range])
-        {
-            self.next = self.next.max(list.len());
-            if list.len() < 20 || tail.active || (!entities && hit.depth != f64::INFINITY) {
-                continue;
-            }
-            let mut proof = |list: &mut [Layer], depth: bool| {
-                Self::sort(g, list, &self.owners, depth);
-                let ray = depth || list.iter().any(|q| q.large);
-                self.front.clear();
-                for l in list.iter() {
-                    // Nearest sampling multiplies two normalized bytes.
-                    // Even the smallest nonzero alpha (1/255²) pushes the
-                    // exact RGB upper bound below 2 by >= 0.99/255², more
-                    // than the f32 blend error. Alpha one resets both bounds.
-                    let key = if ray { l.depth } else { l.key };
-                    let owner = self.owners[l.owner];
-                    if key > near
-                        || (key == near && (owner.0[0] != i64::MAX || owner.1 <= seq))
-                        || l.additive
-                        || !(0.000015..=1.).contains(&l.color[3])
-                        || l.color.iter().any(|&c| !(0.0..=1.01).contains(&c))
-                    {
-                        break;
-                    }
-                    self.front.push(l.color);
-                    if l.color[3] == 1. {
-                        break;
-                    }
-                }
-                deep::certified(&self.front)
-            };
-            // A later oversized face can change the sort rule. Prove the
-            // same bytes in both orders before discarding that suffix.
-            if let Some(color) = proof(list, false)
-                && ((!g.large_glass
-                    && !entities
-                    && self.scratch.pending.is_empty()
-                    && self.scratch.roots.is_empty())
-                    || proof(list, true).map(|c| c.map(to_u8)) == Some(color.map(to_u8)))
-            {
-                hit.color = color;
-                hit.depth = f64::NEG_INFINITY;
-                if !entities {
-                    self.remaining -= 1;
-                }
-                s.cert += 1;
-                list.clear();
-            }
-        }
-        self.next += 12;
     }
     pub(super) fn write(&mut self, out: &mut [u8]) {
         for (dst, hit) in out.as_chunks_mut::<4>().0.iter_mut().zip(&self.hits) {

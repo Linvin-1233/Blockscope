@@ -1,3 +1,5 @@
+#[path = "packet/opaque.rs"]
+mod opaque;
 #[path = "packet/planes.rs"]
 mod planes;
 use super::super::pyramid::Pyramid;
@@ -80,12 +82,17 @@ struct Placement {
     seq: usize,
 }
 
+struct Regular {
+    triangle: usize,
+    replay: usize,
+}
+
 pub(in crate::rasterizer::stream::pull) struct Index<'a> {
     pub(super) planes: deep::Planes<'a>,
     solid_order: Vec<usize>,
     pages: Vec<Box<[QuadRender<Point>]>>,
     runs: Vec<(usize, u32, std::ops::Range<u32>)>,
-    glass_order: Vec<usize>,
+    pub(super) glass_order: Vec<usize>,
     seq: usize,
     pub(in crate::rasterizer::stream::pull) stats: RenderStatistics,
     submitted: u64,
@@ -94,6 +101,8 @@ pub(in crate::rasterizer::stream::pull) struct Index<'a> {
     thin: Vec<(Placement, [f64; 4])>,
     solid: Vec<QuadRender<Point>>,
     glass: Vec<Triangle>,
+    regular: Vec<Regular>,
+    replay: Vec<std::sync::OnceLock<Option<Box<deep::Face<'a>>>>>,
     bins: Pyramid,
 }
 
@@ -114,7 +123,7 @@ pub(super) struct Scratch {
     local: Vec<Triangle>,
     pub(super) roots: Vec<u32>,
     pub(super) ids: Vec<(usize, u32)>,
-    order: Vec<(f64, usize, usize)>,
+    order: Vec<(f64, usize, Color, bool)>,
     pub(super) pending: Vec<(f64, usize, usize)>,
 }
 
@@ -261,6 +270,8 @@ impl<'a> Index<'a> {
             thin: vec![],
             solid: vec![],
             glass: vec![],
+            regular: vec![],
+            replay: vec![],
             bins: Pyramid::new(g, side),
         });
         prepared
@@ -438,12 +449,26 @@ impl<'a> Index<'a> {
                             if x > u || y > v {
                                 return None;
                             }
-                            Pyramid::rect(g, side, rect).map(|r| (r, GLASS | id as u32))
+                            Pyramid::rect(g, side, rect).map(|r| (r, id))
                         })
                         .collect::<Vec<_>>()
                 });
+                // Share only the projection. The lossless triangle record
+                // includes sampling and shading; submission order remains
+                // per layer. Drop the lookup table after each batch.
+                let mut projections = HashMap::new();
                 for (rect, id) in rects.into_iter().flatten() {
-                    i.bins.push_rect(rect, id);
+                    i.bins.push_rect(rect, GLASS | i.regular.len() as u32);
+                    let replay = *projections
+                        .entry(i.glass[id].encode_record(0))
+                        .or_insert_with(|| {
+                            i.replay.push(Default::default());
+                            i.replay.len() - 1
+                        });
+                    i.regular.push(Regular {
+                        triangle: id,
+                        replay,
+                    });
                 }
             }
         }
@@ -481,9 +506,10 @@ impl<'a> Index<'a> {
         }
     }
     fn triangle<'b>(&'b self, local: &'b [Triangle], i: usize) -> &'b Triangle {
-        self.glass
-            .get(i)
-            .unwrap_or_else(|| &local[i - self.glass.len()])
+        self.regular.get(i).map_or_else(
+            || &local[i - self.regular.len()],
+            |r| &self.glass[r.triangle],
+        )
     }
     pub(super) fn candidates(&self, g: &Grid, p: &mut Packet) {
         let xy = p.origin;
@@ -503,7 +529,8 @@ impl<'a> Index<'a> {
                 }
             } else if id & GLASS != 0 {
                 let i = (id ^ GLASS) as usize;
-                let t = &self.glass[i];
+                let id = self.regular[i].triangle;
+                let t = &self.glass[id];
                 let (pts, plane) = t.cpu_geometry(&g.camera);
                 if !overlaps(bounds(&pts)) {
                     continue;
@@ -520,7 +547,7 @@ impl<'a> Index<'a> {
                 );
                 scratch
                     .pending
-                    .push((near.min(t.depth_key), self.glass_order[i], i));
+                    .push((near.min(t.depth_key), self.glass_order[id], i));
             } else if id & PLANES != 0 {
                 scratch.roots.push(id ^ PLANES);
             } else if id & RUN != 0 {
@@ -532,111 +559,6 @@ impl<'a> Index<'a> {
             }
         }
         scratch.ids.sort_unstable();
-    }
-    pub(super) fn opaque(&self, g: &Grid, p: &mut Packet, s: &mut Stats) {
-        let mut scratch = std::mem::take(&mut p.scratch);
-        scratch.colors.clear();
-        scratch.depths.clear();
-        scratch.colors.extend(p.hits.iter().map(|h| h.color));
-        scratch.depths.extend(p.hits.iter().map(|h| h.depth));
-        let mut counters = TileCounters::default();
-        let mut prev = None;
-        for j in 0..scratch.ids.len() {
-            let (_, id) = scratch.ids[j];
-            if id & INSTANCE != 0 {
-                let placement = &self.placements[(id ^ INSTANCE) as usize];
-                let key = (placement.template, placement.origin, placement.translation);
-                if prev == Some(key)
-                    && self.templates[placement.template as usize]
-                        .page
-                        .quads
-                        .iter()
-                        .all(|q| q.layer == RenderLayer::Opaque)
-                    && !g.textures.unwrap().has_entity_texture_passes()
-                {
-                    continue;
-                }
-                prev = Some(key);
-                #[cfg(test)]
-                {
-                    s.projections += 1;
-                }
-                let mut stats = RenderStatistics::default();
-                scratch.project(g, self, id ^ INSTANCE, &mut stats);
-                for (i, t) in scratch.glass.drain(..).enumerate() {
-                    let (pts, plane) = t.cpu_geometry(&g.camera);
-                    let near = plane.map_or_else(
-                        || pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min) - g.margin,
-                        |plane| {
-                            plane.nearest_depth(
-                                &g.camera,
-                                p.origin.map(|v| v as i32),
-                                [
-                                    p.origin[0] as i32 + p.w as i32 - 1,
-                                    p.origin[1] as i32 + p.h as i32 - 1,
-                                ],
-                            )
-                        },
-                    );
-                    scratch.pending.push((
-                        near.min(t.depth_key),
-                        placement.seq + i,
-                        self.glass.len() + scratch.local.len(),
-                    ));
-                    scratch.local.push(t);
-                }
-                let [x, y] = p.origin.map(|v| v as usize);
-                if x <= placement.rect[0] as usize && y <= placement.rect[1] as usize {
-                    merge_page_statistics(&mut s.entities, &stats);
-                }
-            }
-            let mut tile = TileBuffer {
-                camera: &g.camera,
-                x0: p.origin[0] as u32,
-                y0: p.origin[1] as u32,
-                width: p.w as u32,
-                height: p.h as u32,
-                colors: &mut scratch.colors,
-                depths: &mut scratch.depths,
-                counters: &mut counters,
-                textures: g.textures,
-                filter: g.options.texture_filter,
-            };
-            if id & INSTANCE != 0 {
-                for q in &scratch.solid {
-                    tile.rasterize_quad(q);
-                }
-            } else if id & RUN != 0 {
-                let (_, page, range) = &self.runs[(id ^ RUN) as usize];
-                for q in &self.pages[*page as usize][range.start as usize..range.end as usize] {
-                    tile.rasterize_quad(q);
-                }
-            } else {
-                let q = &self.solid[id as usize];
-                if j != 0
-                    && q.layer == RenderLayer::Opaque
-                    && !g.textures.unwrap().has_entity_texture_passes()
-                {
-                    let last = scratch.ids[j - 1].1;
-                    if last & (INSTANCE | RUN) == 0
-                        && self.solid[last as usize].layer == RenderLayer::Opaque
-                        && self.solid[last as usize].points == q.points
-                        && self.solid[last as usize].plane == q.plane
-                    {
-                        continue;
-                    }
-                }
-                tile.rasterize_quad(q);
-            }
-        }
-        for (k, h) in p.hits.iter_mut().enumerate() {
-            h.color = scratch.colors[k];
-            h.depth = scratch.depths[k];
-            p.glass[k].retain(|l| l.depth < h.depth);
-        }
-        s.tests += counters.pixels_tested;
-        s.hits += counters.pixels_written;
-        p.scratch = scratch;
     }
     pub(super) fn glass(&self, g: &Grid, p: &mut Packet, s: &mut Stats) {
         let mut scratch = std::mem::take(&mut p.scratch);
@@ -668,7 +590,9 @@ impl<'a> Index<'a> {
                 .samples
                 .collect_pass(&mut tile, t, |k, depth, color, additive| {
                     if t.large {
-                        p.tail[k].large = p.tail[k].large.min(depth);
+                        // Entity samples already passed the final opaque test,
+                        // including eyes at equal depth. Replay must sort by ray.
+                        p.tail[k].large = f64::NEG_INFINITY;
                     }
                     let list = &mut p.glass[k];
                     if list.len() == PREFIX {
@@ -688,19 +612,19 @@ impl<'a> Index<'a> {
                     });
                     attempt |= list.len() == next;
                 });
-            if attempt
-                && scratch.roots.is_empty()
-                && !g.textures.unwrap().has_entity_texture_passes()
-            {
+            // Additive eyes clamp the destination to [0,1]. They are safe
+            // behind a certified prefix, but never part of that prefix.
+            if attempt {
                 let Some(&(near, order, _)) = scratch.pending.get(j + 1) else {
                     break;
                 };
-                p.prove(g, near, order, s, true);
+                p.prove(g, near, order, s, Some(&scratch.roots));
                 next += 12;
                 for (d, h) in scratch.depths.iter_mut().zip(&p.hits) {
                     *d = h.depth;
                 }
-                if scratch.depths.iter().all(|&d| d <= near) {
+                // A later eye pass can still contribute at the opaque depth.
+                if scratch.depths.iter().all(|&d| d < near) {
                     break;
                 }
             }
@@ -715,8 +639,39 @@ impl<'a> Index<'a> {
 }
 
 impl Scratch {
-    // Reuse one ordering of triangle references for the whole worker. The
-    // reverse walk never allocates an entity fragment list per pixel.
+    // Wide triangles cross many packets. Keep one projection per replayed
+    // triangle and borrow it from each worker only when its prefix overflows.
+    pub(super) fn prepare<'a, 'b>(
+        &self,
+        g: &'a Grid<'b>,
+        upper: f64,
+    ) -> Vec<Option<&'a deep::Face<'b>>> {
+        // Pending is sorted by nearest depth. Reverse terrain slices can
+        // only lower the upper bound, leaving the entire suffix behind.
+        let end = self.pending.partition_point(|&(near, _, _)| near <= upper);
+        self.pending[..end]
+            .iter()
+            .map(|&(_, _, id)| {
+                let index = g.entities.as_ref().unwrap();
+                let r = index.regular.get(id)?;
+                index.replay[r.replay]
+                    .get_or_init(|| {
+                        deep::Face::replay(
+                            &index.glass[r.triangle],
+                            g.textures.unwrap(),
+                            &g.camera,
+                            g.options.texture_filter,
+                        )
+                        .map(Box::new)
+                    })
+                    .as_deref()
+            })
+            .collect()
+    }
+
+    // Keep the sampled colors for just one ray per worker. The same
+    // fragment supplies both the sort depth and the exact reverse blend.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn merge(
         &mut self,
         g: &Grid,
@@ -725,6 +680,7 @@ impl Scratch {
         terrain: &[(f64, Hit)],
         limits: [f64; 2],
         large: bool,
+        prepared: &[Option<&deep::Face>],
     ) {
         let index = g.entities.as_ref().unwrap();
         let mut counters = TileCounters::default();
@@ -749,40 +705,44 @@ impl Scratch {
             &g.camera,
             [xy[0], xy[1], 0.],
             hit.depth,
-            |id, d, _| {
+            |id, d, color| {
                 if d > lo && d <= hi {
-                    self.order.push((d, index.glass_order[id], id));
+                    self.order.push((d, index.glass_order[id], color, false));
                 }
                 hit.depth
             },
         );
-        for &(near, seq, id) in &self.pending {
-            if near > hi {
-                break;
-            }
+        for (&(_, seq, id), face) in self.pending.iter().zip(prepared) {
             let t = index.triangle(&self.local, id);
-            if large {
-                self.samples.collect_pass(&mut tile, t, |_, d, _, _| {
-                    if d > lo && d <= hi {
-                        self.order.push((d, seq, id));
-                    }
+            if !large && !(t.depth_key > lo && t.depth_key <= hi) {
+                continue;
+            }
+            let mut emit = |d, c, add| {
+                let key = if large { d } else { t.depth_key };
+                if key > lo && key <= hi {
+                    self.order.push((key, seq, c, add));
+                }
+            };
+            if let Some(face) = face {
+                if let Some((d, c)) = face.sample([xy[0], xy[1], 0.], &g.camera, hit.depth)
+                    && c[3] > 0.
+                {
+                    emit(d, c, false);
+                }
+            } else {
+                self.samples.collect_pass(&mut tile, t, |_, d, c, add| {
+                    emit(d, c, add);
                 });
-            } else if t.depth_key > lo && t.depth_key <= hi {
-                self.order.push((t.depth_key, seq, id));
             }
         }
         self.order
             .sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         let mut blocks = terrain.iter().peekable();
-        for &(key, _, id) in &self.order {
+        for &(key, _, color, additive) in &self.order {
             while let Some(&(_, b)) = blocks.next_if(|(d, _)| d.total_cmp(&key).is_ge()) {
                 composite(&mut hit.color, b.color, b.additive);
             }
-            self.samples.collect_pass(
-                &mut tile,
-                index.triangle(&self.local, id),
-                |_, _, c, add| composite(&mut hit.color, c, add),
-            );
+            composite(&mut hit.color, color, additive);
         }
         for (_, b) in blocks {
             composite(&mut hit.color, b.color, b.additive);

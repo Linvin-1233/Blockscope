@@ -146,7 +146,12 @@ impl Tail {
     }
 }
 impl Packet {
-    pub(super) fn flush(&mut self, g: &Grid, limit: f64) {
+    pub(super) fn flush(&mut self, g: &Grid, limit: f64, _stats: &mut Stats) {
+        let prepared = self.scratch.prepare(g, self.upper);
+        #[cfg(test)]
+        {
+            _stats.projections += prepared.len() as u64;
+        }
         let last = limit == f64::NEG_INFINITY;
         let limit = if last {
             limit
@@ -176,6 +181,7 @@ impl Packet {
                     &self.tail[k].pending[..n],
                     [limit, self.upper],
                     large,
+                    &prepared,
                 );
                 self.tail[k].pending.drain(..n);
             } else {
