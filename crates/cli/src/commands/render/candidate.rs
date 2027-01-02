@@ -1,9 +1,6 @@
-use super::{RenderArgs, StreamMeshMode};
+use super::RenderArgs;
 use crate::CliError;
-use blockscope_material::TextureFilter;
-use blockscope_render::{
-    Background, LightingProfile, RenderBackend, RenderOptions, RenderPrecision,
-};
+use blockscope_render::{RenderBackend, RenderOptions};
 use blockscope_scene::{Scene, worker_count};
 use clap::{Args, ValueEnum};
 use serde::Serialize;
@@ -21,7 +18,7 @@ enum AutoPolicy {
 
 #[derive(Debug, Args)]
 pub(super) struct SelectionArgs {
-    /// Single-view PNG policy. Cost reports pixel budgets and reference-only CPU/DDA estimates on stderr.
+    /// Single-view PNG policy. Cost reports pixel budgets on stderr.
     #[arg(long, value_enum, default_value = "existing")]
     auto_policy: AutoPolicy,
     /// Limit CPU raster pixel buffers in MiB under the cost policy. Selects bands when needed.
@@ -62,108 +59,6 @@ struct Features {
     threads: usize,
 }
 
-impl Features {
-    fn measured_slab_family(&self) -> bool {
-        let [x, y, z] = self.span;
-        if self.regions != 1 || y != 2 || !(1..=50).contains(&self.used_non_air_states) {
-            return false;
-        }
-        // The two measured slabs share one footprint and about one block per column.
-        // The 10% neighborhood is an advisory extrapolation around that reference.
-        let near = |observed: u64, reference: u64| observed.abs_diff(reference) <= reference / 10;
-        near(x.min(z), 2050) && near(x.max(z), 2562) && near(self.non_air, x * z)
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DdaAdvice {
-    reason: DdaReason,
-    reference: Option<ReferenceEstimate>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ReferenceEstimate {
-    cpu_ms: f64,
-    dda_ms: f64,
-    predicted_saving_ms: f64,
-    recommendation: &'static str,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-enum DdaReason {
-    RetainedEntities,
-    RetainedBlockEntities,
-    IgnoredBlockEntityNbt,
-    ExplicitRenderOptions,
-    UncalibratedAssets,
-    PixelBudget,
-    OutsideSceneProfile,
-    OutsideRenderProfile,
-    ReferenceOnly,
-}
-
-impl ReferenceEstimate {
-    fn estimate(internal_samples: u64) -> Self {
-        // This fit describes the original thin-slab benchmark, not the current host.
-        let p = internal_samples as f64 / 1_000_000.;
-        let cpu_ms = 1446.8820812779677 + 21.251458847304676 * p;
-        let dda_ms = 980.0863086131773 + 296.3152271212227 * p;
-        Self {
-            cpu_ms,
-            dda_ms,
-            predicted_saving_ms: cpu_ms - dda_ms,
-            recommendation: if dda_ms <= 0.9 * cpu_ms { "dda" } else { "cpu" },
-        }
-    }
-}
-
-fn advise(args: &RenderArgs, o: &RenderOptions, f: &Features, bands: bool) -> DdaAdvice {
-    let reason = if f.entities != 0 {
-        DdaReason::RetainedEntities
-    } else if f.block_entities != 0 {
-        DdaReason::RetainedBlockEntities
-    } else if args.limits.ignore_block_entity_nbt {
-        DdaReason::IgnoredBlockEntityNbt
-    } else if o.precision != RenderPrecision::Exact
-        || args.mesh.greedy_mesh
-        || args.mesh.quantize_mesh
-        || args.stream_mesh != StreamMeshMode::Auto
-    {
-        DdaReason::ExplicitRenderOptions
-    } else if args.assets.assets.is_some()
-        || args.assets.client_jar.is_some()
-        || args.assets.resource_pack.is_some()
-    {
-        DdaReason::UncalibratedAssets
-    } else if bands {
-        DdaReason::PixelBudget
-    } else if !f.measured_slab_family() {
-        DdaReason::OutsideSceneProfile
-    } else if o.supersample != 1
-        || f.threads != 4
-        || o.width != o.height
-        || !(128..=2048).contains(&o.width)
-        || o.yaw.rem_euclid(360.) != 45.
-        || o.elevation != 30.
-        || o.sphere_fit
-        || o.background != Background::Transparent
-        || o.lighting != LightingProfile::SimpleAoV1
-        || o.texture_filter != TextureFilter::Nearest
-    {
-        DdaReason::OutsideRenderProfile
-    } else {
-        DdaReason::ReferenceOnly
-    };
-    DdaAdvice {
-        reason,
-        reference: (reason == DdaReason::ReferenceOnly)
-            .then(|| ReferenceEstimate::estimate(f.internal_samples)),
-    }
-}
-
 // RenderOptions::validate bounds dimensions and supersampling before this call.
 fn band_height(
     o: &RenderOptions,
@@ -185,7 +80,6 @@ fn band_height(
 
 pub(super) struct Decision {
     features: Features,
-    dda: DdaAdvice,
     pixel_budget_bytes: Option<u64>,
     full_pixel_bytes: u64,
     pub(super) band_rows: Option<u32>,
@@ -221,7 +115,6 @@ pub(super) fn select(
         internal_samples: samples,
         threads: worker_count(o.threads, usize::MAX),
     };
-    let dda = advise(args, o, &features, band_rows.is_some());
     // Required bands are CPU-only. If a full CPU fallback fits, preserve GPU arbitration.
     // CPU-only builds can skip the legacy GPU policy's sampled mesh pass.
     if band_rows.is_some() || !cfg!(feature = "gpu") {
@@ -229,7 +122,6 @@ pub(super) fn select(
     }
     Ok(Some(Decision {
         features,
-        dda,
         pixel_budget_bytes,
         full_pixel_bytes,
         band_rows,
@@ -249,8 +141,8 @@ impl Decision {
             backend.as_str()
         };
         serde_json::json!({
-            "schemaVersion": 2, "policy": "cost", "model": "thin-slab-v1", "features": self.features,
-            "executed": executed, "recommendation": executed, "dda": self.dda,
+            "schemaVersion": 3, "policy": "cost", "features": self.features,
+            "executed": executed, "recommendation": executed,
             "fullPixelBytes": self.full_pixel_bytes, "pixelBudgetBytes": self.pixel_budget_bytes,
             "mesh": if stream_mesh { "streamed" } else { "full" },
             "bandRows": self.band_rows, "decisionUs": self.decision_us,

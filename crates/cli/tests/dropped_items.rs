@@ -200,7 +200,7 @@ fn materials_reports_actual_dropped_item_texture_usage_and_content_filtering() {
 }
 
 #[test]
-fn materials_and_dda_preserve_missing_item_resource_diagnostics() {
+fn materials_and_cpu_preserve_missing_item_resource_diagnostics() {
     let pack = tempfile::tempdir().unwrap();
     write_item_pack(pack.path());
     fs::remove_file(pack.path().join("assets/minecraft/models/item/apple.json")).unwrap();
@@ -218,7 +218,7 @@ fn materials_and_dda_preserve_missing_item_resource_diagnostics() {
             args.remove(0);
             args.extend([
                 "--backend",
-                "dda",
+                "cpu",
                 "--width",
                 "64",
                 "--height",

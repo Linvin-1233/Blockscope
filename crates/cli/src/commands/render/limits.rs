@@ -65,7 +65,7 @@ pub(super) fn validate(
     }
     if !args.limits.force_limits {
         // The CPU pull renderer resolves small tiles straight into the final RGBA image.
-        // DDA and CPU bands allocate sample buffers only for the active rows.
+        // CPU bands allocate sample buffers only for the active rows.
         options.max_pixels = u64::from(max).pow(2);
         options.max_supersampled_pixels = (u64::from(max) * 4).pow(2);
     }
@@ -73,9 +73,6 @@ pub(super) fn validate(
     if large(options) {
         if options.backend == RenderBackend::Gpu {
             return Err(buffer_limit("The GPU backend"));
-        }
-        if args.backend == "dda" {
-            return check_band(options, args.band_rows.unwrap_or(64));
         }
         if args.stream_mesh == StreamMeshMode::Off && args.band_rows.is_none() {
             if !single_png || options.width.max(options.height) <= RenderOptions::MAX_DIMENSION {

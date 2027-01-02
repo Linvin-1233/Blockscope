@@ -1,23 +1,5 @@
 use crate::CliError;
-use blockscope_entity_mesh::{EntityContentOptions, RenderBounds, SceneRenderReport};
-use blockscope_scene::Scene;
-
-pub(crate) fn empty_render_report(
-    scene: &Scene,
-    content: EntityContentOptions,
-) -> SceneRenderReport {
-    SceneRenderReport {
-        schema_version: 1,
-        content,
-        render_bounds: RenderBounds {
-            min: scene.bounds.min,
-            max_exclusive: scene.bounds.max_exclusive,
-        },
-        entities: Default::default(),
-        resources: Default::default(),
-        diagnostics: Vec::new(),
-    }
-}
+use blockscope_entity_mesh::SceneRenderReport;
 
 pub(crate) fn note_ignored_block_entity_nbt(report: &mut SceneRenderReport, ignored: bool) {
     if ignored && report.content.include_block_entity_details {

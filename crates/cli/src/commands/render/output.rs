@@ -68,7 +68,7 @@ pub(super) fn atomic_output<T>(
             .map_err(|e| write_error(path, e.error))?;
         return Ok((result, path.to_owned()));
     }
-    // Band and DDA output must remain invisible until encoding succeeds.
+    // Band output must remain invisible until encoding succeeds.
     for number in 1u64.. {
         let candidate = numbered(path, number, None);
         match stage.persist_noclobber(&candidate) {

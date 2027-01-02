@@ -84,16 +84,18 @@ fn a_banner_without_nbt_keeps_prepared_bounds_in_default_and_forced_cli_streamin
 }
 
 #[test]
-fn dda_fits_the_same_bare_banner_bounds_as_prepared_cpu_rendering() {
+fn streamed_and_full_mesh_fit_the_same_bare_banner_bounds() {
     let input = banner_fixture();
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("bounds.png");
     let mut reference = None;
-    for backend in ["cpu", "dda"] {
+    for mode in ["off", "auto"] {
         let result = run(&[
             input.path().to_str().unwrap(),
             "--backend",
-            backend,
+            "cpu",
+            "--stream-mesh",
+            mode,
             "--width",
             "128",
             "--height",
@@ -115,10 +117,7 @@ fn dda_fits_the_same_bare_banner_bounds_as_prepared_cpu_rendering() {
         let bounds = &report["renderReport"]["renderBounds"];
         assert!(bounds["maxExclusive"][1].as_i64().unwrap() > 1, "{report}");
         if let Some(reference) = &reference {
-            assert_eq!(
-                reference, bounds,
-                "DDA must union base geometry, not only supplemental pages"
-            );
+            assert_eq!(reference, bounds, "streaming must include base geometry");
         } else {
             reference = Some(bounds.clone());
         }
@@ -139,11 +138,11 @@ fn dda_fits_the_same_bare_banner_bounds_as_prepared_cpu_rendering() {
                 let (x, y) = (index % 128, index / 128);
                 assert!(
                     x > 0 && x < 127 && y > 0 && y < 127,
-                    "{backend} clips the base banner"
+                    "{mode} clips the base banner"
                 );
             }
         }
-        assert!(visible > 0, "{backend} dropped the base model");
+        assert!(visible > 0, "{mode} dropped the base model");
     }
 }
 

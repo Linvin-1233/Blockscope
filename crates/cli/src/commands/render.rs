@@ -1,6 +1,5 @@
 mod band;
 mod candidate;
-mod dda;
 mod limits;
 mod output;
 #[cfg(windows)]
@@ -96,7 +95,7 @@ pub(crate) struct RenderArgs {
     /// Show detailed timing and render statistics.
     #[arg(long)]
     verbose: bool,
-    /// Single-view CPU or DDA PNG band height in final rows (DDA default: 64 or image height, whichever is smaller).
+    /// Single-view CPU PNG band height in final rows.
     #[arg(long, value_name = "N", allow_negative_numbers=true, value_parser=band::parse_rows)]
     band_rows: Option<u32>,
     #[command(flatten)]
@@ -123,7 +122,7 @@ pub(crate) struct RenderArgs {
     /// flat-v1 or simple-ao-v1.
     #[arg(long, default_value = "simple-ao-v1", value_name = "PROFILE")]
     lighting: String,
-    /// cpu, gpu, auto or dda (experimental CPU rays).
+    /// cpu, gpu or auto.
     #[arg(long, default_value = "auto", value_name = "BACKEND")]
     backend: String,
     /// CPU projection precision: exact (default) or fast.
@@ -211,17 +210,12 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
             args.lighting
         ))
     })?;
-    let use_dda = args.backend == "dda";
-    let backend = if use_dda {
-        RenderBackend::Cpu
-    } else {
-        RenderBackend::parse(&args.backend).ok_or_else(|| {
-            CliError::input(format!(
-                "INVALID_RENDER_OPTIONS: unknown backend '{}'",
-                args.backend
-            ))
-        })?
-    };
+    let backend = RenderBackend::parse(&args.backend).ok_or_else(|| {
+        CliError::input(format!(
+            "INVALID_RENDER_OPTIONS: unknown backend '{}'",
+            args.backend
+        ))
+    })?;
     let precision = RenderPrecision::parse(&args.precision).ok_or_else(|| {
         CliError::input(format!(
             "INVALID_RENDER_OPTIONS: unknown precision '{}'",
@@ -238,9 +232,6 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
         || args.terminal_height.is_some();
 
     candidate::validate(&args, show_terminal, view_count)?;
-    if use_dda {
-        dda::validate_options(&args, show_terminal, view_count)?;
-    }
     if let Some(rows) = args.band_rows
         && (rows == 0
             || rows > args.height
@@ -250,7 +241,7 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
             || view_count != 1)
     {
         return Err(CliError::input(
-            "INVALID_RENDER_OPTIONS: --band-rows requires 1..=height, a single CPU or DDA view and PNG file output only",
+            "INVALID_RENDER_OPTIONS: --band-rows requires 1..=height, a single CPU view and PNG file output only",
         ));
     }
     let term_options = if show_terminal {
@@ -304,8 +295,6 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
     if !args.json && !args.quiet {
         summary::warn_skipped_block_entities(&scene);
     }
-    #[cfg(feature = "diagnostics")]
-    let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");
     let open_timing = Stage::new(preparation_timing, "material_open");
     // Version labels and scene preparation share the same OnceLock. Parse the
@@ -321,20 +310,7 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
     let has_materials = materials.is_some();
     drop(open_timing);
     materials_stage.finish();
-    #[cfg(feature = "diagnostics")]
-    let materials_ms = material_start.elapsed().as_secs_f64() * 1000.;
     let mut summary = summary::Summary::loaded(&scene, started);
-    if use_dda {
-        return dda::run(
-            &args,
-            &scene,
-            &view_options[0],
-            parse_ms,
-            summary,
-            &output_path,
-            (materials, textures.label),
-        );
-    }
     let select_timing = Stage::new(preparation_timing, "selection");
     let decision = candidate::select(&args, &scene, &mut view_options[0])?;
     drop(select_timing);
@@ -591,14 +567,6 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
     let total_ms = (finished - started).as_secs_f64() * 1000.0;
     if let Some(decision) = decision {
         decision.report(results[0].statistics.backend_used, stream_mesh);
-    }
-    #[cfg(feature = "diagnostics")]
-    if std::env::var_os("BLOCKSCOPE_COMPARE").is_some() {
-        let mem = blockscope_render::probe_process_memory();
-        eprintln!(
-            "comparison {}",
-            serde_json::json!({"peakBytes":mem.peak_bytes,"source":mem.source,"parseMs":parse_ms,"materialsOpenMs":materials_ms,"prepareMs":mesh_ms_total,"renderMs":results[0].render_ms,"pngMs":results[0].png_ms,"commitMs":total_ms})
-        );
     }
 
     if args.json {

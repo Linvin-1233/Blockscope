@@ -8,7 +8,6 @@ fn local_supersampling_reaches_8192_without_disabling_other_limits() {
         vec!["--width", "8192", "--height", "8192", "--ss", "4"],
         vec!["--size", "4096"],
         vec!["--size", "4096", "--ss", "4"],
-        vec!["--size", "4096", "--backend", "dda", "--ss", "4"],
     ] {
         let result = run(&[&[missing][..], &flags].concat());
         assert_eq!(result.status.code(), Some(2));

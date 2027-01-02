@@ -1,3 +1,4 @@
+use super::super::empty::PageOccupancy;
 use super::{Projected, Region, StreamingRenderer};
 // A region-local hierarchy only for sparse packed arrays. Inspect groups
 // of 16 contiguous palette indices at once; unaligned border bits can
@@ -5,7 +6,7 @@ use super::{Projected, Region, StreamingRenderer};
 pub(super) struct Air {
     width: usize,
     depth: usize,
-    cells: Vec<crate::dda::Occupancy>,
+    cells: Vec<PageOccupancy>,
 }
 
 // Range of possible occupied depths per 16x16 screen patch. Skipping a
@@ -62,7 +63,7 @@ impl Air {
         let [sx, sy, sz] = region.size.map(|v| v as usize);
         let [width, height, depth] = [sx, sy, sz].map(|v| v.div_ceil(16));
         let n = width.checked_mul(height)?.checked_mul(depth)?;
-        let bytes = n.checked_mul(size_of::<crate::dda::Occupancy>())?;
+        let bytes = n.checked_mul(size_of::<PageOccupancy>())?;
         if bytes > *budget {
             return None;
         }
@@ -80,7 +81,7 @@ impl Air {
         *budget -= bytes;
         let bits = u64::from(region.states.bits());
         let mut cells = Vec::with_capacity(n);
-        cells.resize_with(n, crate::dda::Occupancy::default);
+        cells.resize_with(n, PageOccupancy::default);
         let mut slices: Vec<_> = cells.chunks_mut(512).enumerate().collect();
         renderer.workers.for_each_mut(&mut slices, |(chunk, dst)| {
             for (i, mask) in dst.iter_mut().enumerate() {

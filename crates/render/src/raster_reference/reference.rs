@@ -23,7 +23,6 @@ pub(super) struct Sample {
     pub rgba: [f64; 4],
     pub opaque: bool,
     pub order: (usize, usize, usize),
-    pub uv: [f32; 2],
 }
 
 // Brute-force world-space intersection. No projected bins or voxel traversal.
@@ -101,7 +100,6 @@ pub(super) fn trace(
                         rgba,
                         opaque: q.layer != RenderLayer::Translucent,
                         order: (pi, qi, ti),
-                        uv,
                     });
                 }
                 if ti == 0 && u.abs() <= 1e-12 {

@@ -43,9 +43,7 @@ fn candidate_is_opt_in_and_budget_selects_byte_exact_bands() {
     let advisory = run(&args);
     let report = decision(&advisory);
     assert_eq!(report["executed"], "cpu");
-    assert_eq!(report["dda"]["reason"], "outside-scene-profile");
-    assert_eq!(report["schemaVersion"], 2);
-    assert_eq!(report["dda"].get("reference"), Some(&Value::Null));
+    assert_eq!(report["schemaVersion"], 3);
     assert_eq!(report["recommendation"], "cpu");
     assert_eq!(advisory.stdout, original.stdout);
     assert_eq!(fs::read(&path).unwrap(), bytes);
@@ -55,8 +53,6 @@ fn candidate_is_opt_in_and_budget_selects_byte_exact_bands() {
     let report = decision(&bounded);
     assert_eq!(report["executed"], "cpu-banded");
     assert_eq!(report["recommendation"], "cpu-banded");
-    assert_eq!(report["dda"]["reason"], "pixel-budget");
-    assert_eq!(report["dda"].get("reference"), Some(&Value::Null));
     assert_eq!(report["bandRows"], 128);
     assert_eq!(report["pixelBudgetBytes"], 1_048_576);
     assert_eq!(bounded.stdout, original.stdout);
@@ -114,7 +110,6 @@ fn cost_streams_supplemental_geometry_with_full_mesh_framing() {
     let streamed = run(&args);
     let event = decision(&streamed);
     assert_eq!(event["executed"], "cpu-banded");
-    assert_eq!(event["dda"]["reason"], "retained-entities");
     assert_eq!(event["mesh"], "streamed");
     let streamed_png = fs::read(&path).unwrap();
     let report: Value = serde_json::from_slice(&streamed.stdout).unwrap();
@@ -159,7 +154,6 @@ fn impossible_budget_preserves_existing_output() {
 fn candidate_scope_is_checked_before_opening_the_input() {
     for extra in [
         vec!["--pixel-budget-mib", "1"],
-        vec!["--auto-policy", "cost", "--backend", "dda"],
         vec!["--auto-policy", "cost", "--backend", "cpu"],
         vec!["--auto-policy", "cost", "--band-rows", "1"],
         vec!["--auto-policy", "cost", "--views", "45,135"],

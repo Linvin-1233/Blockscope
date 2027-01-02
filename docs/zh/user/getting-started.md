@@ -145,7 +145,7 @@ blockscope inspect model.litematic --json
 
 ## 从源码构建
 
-实体渲染、告示牌文字、分带输出和实验性 DDA 已包含在 [v0.6.1](/zh/user/features) 中，无需为这些功能构建源码。自行构建 CLI 时，使用 Rust 1.100 或更新的稳定版：
+实体渲染、告示牌文字和分带输出已包含在 [v0.6.1](/zh/user/features) 中，无需为这些功能构建源码。自行构建 CLI 时，使用 Rust 1.100 或更新的稳定版：
 
 ```sh
 git clone https://github.com/Linvin-1233/Blockscope.git

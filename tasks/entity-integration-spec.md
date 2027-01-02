@@ -57,14 +57,14 @@
 7. 每项准备和构建受现有 input/NBT、page、quad、vertex、texture、output 和 Worker
    预算约束。不得只限制最终 quads 而允许预加载或嵌套实体先耗尽内存。
 
-## Streaming, DDA and GPU
+## Streaming and GPU
 
 - 保留纯方块场景当前 fast path。实体与方块实体补充层由同一完整性判断识别，
   不能只检查 `region.entities` 或 sign text。
 - 支持的流式路径必须提前合并资源、提交基础/补充几何各一次，并使用完整 bounds。
   尚不能满足这一契约的路径明确拒绝或回退现有完整非流式 CPU 路径并说明原因，
   不能返回成功但遗漏内容。streamMesh 的不支持错误保持可识别。
-- CPU exact 是静态参考；DDA 要消费所有补充层而不重复主体。billboard、透明、
+- CPU exact 是静态参考。billboard、透明、
   近共面和越出方块 bounds 的几何需要针对性测试。
 - GPU 不支持某类 geometry 时保留当前显式 CPU fallback；报告实际 backend。
   不要求本模块实现新 GPU billboard 或重新设计自动后端策略。
@@ -136,7 +136,7 @@ entity_mesh.append_to(&mut mesh);
 - CLI/serve/supervise/Worker 对同输入、资源、选项验证实际内容和 RGBA；协议 JSON
   断言覆盖新增结果、开关与版本迁移，不仅断言返回成功。
 - 导出检查最终世界顶点、UV/纹理引用、透明度及 bounds，不能只断言文件非空。
-- 流式拒绝/回退、DDA supplemental、GPU CPU fallback 分别验证不丢内容且不重复。
+- 流式拒绝/回退、GPU CPU fallback 分别验证不丢内容且不重复。
 - 缓存验证只改变装备、姿态、文字/图案、资产或开关时不会命中旧结果；解析
   Scene hash 的既有性质测试保留。
 - Worker 按其现有硬限制验证准备/构建/输出峰值；不能靠移除限制、默认跳过 NBT

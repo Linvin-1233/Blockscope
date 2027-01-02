@@ -174,7 +174,7 @@ fn missing_sign_resources_are_summarized_unless_verbose() {
 }
 
 #[test]
-fn entity_content_flags_are_independent_for_cpu_and_dda() {
+fn entity_content_flags_are_independent_for_streamed_and_full_meshes() {
     let dir = tempfile::tempdir().unwrap();
     pack(dir.path());
     let input = write_fixture(&sign_fixture_with_entities(
@@ -182,7 +182,7 @@ fn entity_content_flags_are_independent_for_cpu_and_dda() {
         None,
         vec![entity("minecraft:armor_stand", [2.0, 0.0, 0.5], [0.0, 0.0])],
     ));
-    for backend in ["cpu", "dda"] {
+    for mode in ["auto", "off"] {
         for (entities, details) in [(true, true), (true, false), (false, true), (false, false)] {
             let output = dir.path().join("matrix.png");
             let mut args = vec![
@@ -198,7 +198,9 @@ fn entity_content_flags_are_independent_for_cpu_and_dda() {
                 "--supersample",
                 "1",
                 "--backend",
-                backend,
+                "cpu",
+                "--stream-mesh",
+                mode,
                 "--yaw",
                 "0",
                 "--elevation",
@@ -225,7 +227,7 @@ fn entity_content_flags_are_independent_for_cpu_and_dda() {
             assert_eq!(report["content"]["includeEntities"], entities);
             assert_eq!(report["content"]["includeBlockEntityDetails"], details);
             assert_eq!(report["entities"]["entities"], u64::from(entities));
-            assert_eq!(report["backendUsed"], backend);
+            assert_eq!(report["backendUsed"], "cpu");
             let mut reader = png::Decoder::new(BufReader::new(File::open(&output).unwrap()))
                 .read_info()
                 .unwrap();
@@ -234,7 +236,7 @@ fn entity_content_flags_are_independent_for_cpu_and_dda() {
             assert_eq!(
                 has_red_glyph(&pixels[..frame.buffer_size()]),
                 details,
-                "sign text must be independent of ordinary entities: {backend} {entities} {details}"
+                "sign text must be independent of ordinary entities: {mode} {entities} {details}"
             );
         }
     }
@@ -488,16 +490,18 @@ fn serve_streams_sign_text_and_respects_the_details_flag() {
 }
 
 #[test]
-fn complete_dda_renders_legacy_and_modern_sign_glyphs() {
+fn full_mesh_renders_legacy_and_modern_sign_glyphs() {
     for legacy in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         pack(temp.path());
         let sign = write_fixture(&fixture("A", legacy));
-        let output = temp.path().join("dda.png");
+        let output = temp.path().join("full.png");
         let result = run(&[
             sign.path().to_str().unwrap(),
             "--backend",
-            "dda",
+            "cpu",
+            "--stream-mesh",
+            "off",
             "--assets",
             temp.path().to_str().unwrap(),
             "--output",
@@ -522,8 +526,8 @@ fn complete_dda_renders_legacy_and_modern_sign_glyphs() {
             String::from_utf8_lossy(&result.stderr)
         );
         let stats: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-        assert_eq!(stats["backendUsed"], "dda");
-        assert_eq!(stats["supplementalGeometry"], true);
+        assert_eq!(stats["backendUsed"], "cpu");
+        assert!(stats["renderReport"]["entities"]["quads"].as_u64().unwrap() > 0);
         let mut reader = png::Decoder::new(BufReader::new(File::open(output).unwrap()))
             .read_info()
             .unwrap();

@@ -48,14 +48,16 @@ fn one_cell(block: &str, records: RegionLists) -> Vec<u8> {
     )
 }
 
-fn render_dda(bytes: &[u8]) -> (bool, Vec<u8>) {
+fn render_full(bytes: &[u8]) -> (bool, Vec<u8>) {
     let input = write_fixture(bytes);
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("out.png");
     let out = run(&[
         input.path().to_str().unwrap(),
         "--backend",
-        "dda",
+        "cpu",
+        "--stream-mesh",
+        "off",
         "--width",
         "64",
         "--height",
@@ -72,8 +74,11 @@ fn render_dda(bytes: &[u8]) -> (bool, Vec<u8>) {
         String::from_utf8_lossy(&out.stderr)
     );
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["backendUsed"], "dda");
-    let supplemental = report["supplementalGeometry"].as_bool().unwrap();
+    assert_eq!(report["backendUsed"], "cpu");
+    let supplemental = report["renderReport"]["entities"]["quads"]
+        .as_u64()
+        .unwrap()
+        > 0;
     (supplemental, fs::read(target).unwrap())
 }
 
@@ -95,14 +100,14 @@ fn moving_piston_with_empty_base_renders_as_supplemental_geometry() {
         tile_entities: vec![compound_payload(&piston)],
         ..Default::default()
     };
-    let (supplemental, moving) = render_dda(&one_cell("minecraft:moving_piston", records));
+    let (supplemental, moving) = render_full(&one_cell("minecraft:moving_piston", records));
     assert!(supplemental);
-    let (_, empty) = render_dda(&one_cell("minecraft:moving_piston", RegionLists::default()));
+    let (_, empty) = render_full(&one_cell("minecraft:moving_piston", RegionLists::default()));
     assert_ne!(moving, empty, "the carried block must be visible");
 }
 
 #[test]
-fn replacement_heads_export_once_and_dda_rejects_without_overwriting_output() {
+fn replacement_heads_export_once() {
     let dir = tempfile::tempdir().unwrap();
     let texture = dir.path().join("assets/minecraft/textures/test/head.png");
     fs::create_dir_all(texture.parent().unwrap()).unwrap();
@@ -150,41 +155,6 @@ fn replacement_heads_export_once_and_dda_rejects_without_overwriting_output() {
         report["quads"], detail_quads,
         "base head must not duplicate replacement surfaces"
     );
-    let output = dir.path().join("preserved.png");
-    fs::write(&output, b"preserve").unwrap();
-    let mut args = vec![
-        input.path().to_str().unwrap(),
-        "--assets",
-        dir.path().to_str().unwrap(),
-        "--backend",
-        "dda",
-        "--width",
-        "64",
-        "--height",
-        "64",
-        "--supersample",
-        "1",
-        "--output",
-        output.to_str().unwrap(),
-        "--json",
-    ];
-    let rejected = run(&args);
-    assert!(!rejected.status.success());
-    assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("DDA_REPLACEMENT_UNSUPPORTED"),
-        "{}",
-        String::from_utf8_lossy(&rejected.stderr)
-    );
-    assert_eq!(fs::read(&output).unwrap(), b"preserve");
-    args.push("--no-block-entity-details");
-    let base_only = run(&args);
-    assert!(
-        base_only.status.success(),
-        "{}",
-        String::from_utf8_lossy(&base_only.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&base_only.stdout).unwrap();
-    assert_eq!(report["supplementalGeometry"], false);
 }
 #[test]
 fn empty_chest_record_does_not_report_supplemental_geometry() {
@@ -196,48 +166,22 @@ fn empty_chest_record_does_not_report_supplemental_geometry() {
         tile_entities: vec![compound_payload(&chest)],
         ..Default::default()
     };
-    let (plain, reference) = render_dda(&one_cell("minecraft:chest", RegionLists::default()));
-    let (retained, actual) = render_dda(&one_cell("minecraft:chest", records));
+    let (plain, reference) = render_full(&one_cell("minecraft:chest", RegionLists::default()));
+    let (retained, actual) = render_full(&one_cell("minecraft:chest", records));
     assert_eq!(reference, actual);
     assert!(!plain);
     assert!(!retained, "empty chest NBT adds no quads");
 }
 
 #[test]
-fn visible_entity_needs_supplemental_geometry_and_block_only_rejects_it() {
-    use blockscope_render::dda::{DdaError, DdaRenderer};
-    use blockscope_render::{RenderBackend, RenderOptions};
-
+fn entity_only_scene_has_visible_pixels() {
     let records = RegionLists {
         entities: vec![entity("minecraft:pig", [0.5, 0., 0.5], [0., 0.])],
         ..Default::default()
     };
     let input = one_cell("minecraft:air", records);
-    let scene = blockscope_core::LitematicFile::parse_bytes(
-        &input,
-        &Default::default(),
-        &Default::default(),
-    )
-    .unwrap()
-    .into_scene()
-    .unwrap();
-    let options = RenderOptions {
-        backend: RenderBackend::Cpu,
-        ..Default::default()
-    };
-    assert!(matches!(
-        DdaRenderer::new(
-            &scene,
-            &blockscope_mesh::ColorBlockCatalog::default(),
-            None,
-            &options,
-            Default::default(),
-        ),
-        Err(DdaError::Unsupported(message)) if message.contains("minecraft:pig")
-    ));
-
     // There are no blocks, so only the pig can contribute visible pixels.
-    let (supplemental, png) = render_dda(&input);
+    let (supplemental, png) = render_full(&input);
     assert!(supplemental);
     let mut reader = png::Decoder::new(std::io::Cursor::new(png))
         .read_info()
@@ -255,7 +199,7 @@ fn visible_entity_needs_supplemental_geometry_and_block_only_rejects_it() {
 }
 
 #[test]
-fn complete_scene_retains_records_and_reports_dda() {
+fn complete_scene_retains_records_and_reports_ignored_nbt() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("out.png");
     fs::write(&target, b"old").unwrap();
@@ -272,7 +216,9 @@ fn complete_scene_retains_records_and_reports_dda() {
         let mut args = vec![
             file.path().to_str().unwrap(),
             "--backend",
-            "dda",
+            "cpu",
+            "--stream-mesh",
+            "off",
             "--width",
             "64",
             "--height",
@@ -290,8 +236,15 @@ fn complete_scene_retains_records_and_reports_dda() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{err}");
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(report["backendUsed"], "dda");
-        assert_eq!(report["ignoredBlockEntityNbt"], skip);
+        assert_eq!(report["backendUsed"], "cpu");
+        assert_eq!(
+            report["renderReport"]["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "BLOCK_ENTITY_NBT_IGNORED"),
+            skip
+        );
         assert!(fs::read(&target).unwrap().starts_with(b"\x89PNG"));
     }
 }
@@ -313,7 +266,9 @@ fn opt_in_png_reports_real_backend_and_flags() {
             "--height",
             "47",
             "--backend",
-            "dda",
+            "cpu",
+            "--stream-mesh",
+            "off",
             "--output",
             path.to_str().unwrap(),
             "--json",
@@ -331,36 +286,16 @@ fn opt_in_png_reports_real_backend_and_flags() {
         );
         assert!(fs::read(&path).unwrap().starts_with(b"\x89PNG"));
         let j: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(j["backendUsed"], "dda");
-        assert_eq!(j["bandRows"], 47);
-        assert_eq!(j["ignoredBlockEntityNbt"], skipped);
-        assert_eq!(j["rays"], 59 * 47 * 4);
-        assert!(j["indexBytes"].as_u64().unwrap() > 0);
-        if skipped {
-            assert!(String::from_utf8_lossy(&out.stderr).contains("sign text"));
-        }
-    }
-}
-#[test]
-fn invalid_combinations_precede_input_io() {
-    for flags in [
-        &["--stream-mesh", "off"][..],
-        &["--stream-mesh", "on"],
-        &["--precision", "fast"],
-        &["--views", "12,45"],
-        &["--terminal-protocol", "kitty"],
-        &["--no-file"],
-        &["--greedy-mesh"],
-        &["--quantize-mesh"],
-    ] {
-        let mut args = vec!["missing.litematic", "--backend", "dda"];
-        args.extend_from_slice(flags);
-        let out = run(&args);
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(2));
-        assert!(
-            err.contains("INVALID_RENDER_OPTIONS") && err.contains(flags[0]),
-            "{err}"
+        assert_eq!(j["backendUsed"], "cpu");
+        assert_eq!(j["internalWidth"], 118);
+        assert_eq!(j["internalHeight"], 94);
+        assert_eq!(
+            j["renderReport"]["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "BLOCK_ENTITY_NBT_IGNORED"),
+            skipped
         );
     }
 }

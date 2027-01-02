@@ -2,7 +2,7 @@
 
 **状态**　RB1 至 RB10 已完成并通过验收，见[测量记录](../docs/performance.md#banded-cpu-png)。代码基线为 `2519f09`。
 
-[分带输出规格](row-band-output-spec.md) · [能力划分](projection-memory-and-dda-capability-map.md) · [执行清单](todo.md#分带输出与分层-dda-v1) · [下游 DDA 计划](hierarchical-dda-backend-plan.md)
+[分带输出规格](row-band-output-spec.md) · [能力划分](projection-memory-and-dda-capability-map.md) · [执行清单](todo.md#分带输出与分层-dda-v1)
 
 ## 交付目标和依赖
 
@@ -15,7 +15,7 @@
 | A　行与文件 | RB1 → RB2 → RB3 | 合成行能生成与现有写入器完全相同的文件。失败时原文件不变 |
 | B　CPU 图像 | RB4 → RB5 → RB6 | 同一场景的表模式、逐页模式及强制透明溢写均通过对照 |
 | C　命令行 | RB7 → RB8，接入前 A 和 B 都要通过 | 单视角文件路径可用，冲突参数在读取输入前被拒绝 |
-| D　独立验收 | RB9 → RB10 | 字节、统计、分配上限、错误清理和工作区检查有结果后，才开放 DDA 实施 |
+| D　独立验收 | RB9 → RB10 | 记录字节、统计、分配上限、错误清理和工作区检查结果 |
 
 按 A、B、C、D 交付。先验证编码可行性。RB1 的接口固定后，RB4 的像素工作可与
 RB2 的编码工作并行。RB7 可单独验证。涉及同一模块导出或 CLI 分发的接线由后续任务统一完成。
@@ -25,7 +25,7 @@ RB2 的编码工作并行。RB7 可单独验证。涉及同一模块导出或 CL
 
 **一条行交付路径。** `BandLayout` 校验输出宽高 W、H，超采样倍数 S 和带高 B，
 产生全图输出区间和对应的内部采样区间。
-CPU 和后续 DDA 各自生成一带，借用 RGBA8 切片，同步交付给受顺序检查的接收方。
+CPU 生成一带，借用 RGBA8 切片，同步交付给受顺序检查的接收方。
 接收方仅知道尺寸、起始行、行数和字节。提交完 H 行后消费接收方并结束一次。
 渲染器分别返回自己的统计。CLI 在文件替换成功后才发布结果。原有
 [`StreamingRenderer::finish()`](../crates/render/src/rasterizer/stream.rs) 和
@@ -208,8 +208,8 @@ A8 = 1 的用例，最终字节须为 `(255,0,0,0)`。
 以及 `--band-rows` 和 `--stream-mesh` 的区别。只发布实际测得的数字。
 
 **验证**　执行下面的回归、构建和项目检查，复核 CLI 帮助与文档。检查点 D 要求 A 至 C
-的证据齐全、RB9 的所有约束满足、既有 golden 零改动、错误分支通过，且分带模块不依赖 DDA。
-有未解释的文件差异、计数翻倍或超限时，保留失败样例，在该模块修复后再开始 DDA。
+的证据齐全、RB9 的所有约束满足、既有 golden 零改动、错误分支通过。
+有未解释的文件差异、计数翻倍或超限时，保留失败样例，在该模块修复。
 
 ```sh
 cargo test --locked -p blockscope-render --test band_rows --test band_png --test band_render

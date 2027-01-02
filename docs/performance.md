@@ -409,6 +409,8 @@ full-frame consumers and do not predict whole-process memory on private scenes.
 
 ## Hierarchical DDA
 
+The commands below apply only to historical builds. The backend and comparison tool have been removed.
+
 The block-only DDA build tested here passed the synthetic image and admission checks. It was not consistently faster than the CPU rasterizer. The private Forbidden City schematic and client jar were unavailable for this run, so these results say nothing about that scene. See the [CLI reference](/user/cli) for current DDA support.
 
 ### Reproduction

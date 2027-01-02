@@ -27,30 +27,13 @@ fn sample_gap(min: f64, max: f64) -> f64 {
 /// A conservative rejection on the internal (supersampled) pixel grid.
 /// Use the coordinates the tile will read, including any f32 rounding.
 pub(super) fn misses_sample_grid(points: &[[f64; 3]; 3], bbox: [f64; 4]) -> bool {
-    misses_grid(bbox, 2., || edge(points[0], points[1], points[2]).abs())
-}
-
-/// Both triangles share a bin. Use the smaller area so a poorly conditioned
-/// triangle keeps the entire quad, including any hits along the diagonal.
-pub(crate) fn quad_misses_sample_grid(
-    points: &[[f64; 3]; 4],
-    bbox: [f64; 4],
-    tile_size: usize,
-) -> bool {
-    // A bin can test points up to a tile beyond either edge of the box.
-    misses_grid(bbox, 2. * tile_size as f64, || {
-        let [a, b, c, d] = *points;
-        edge(a, b, c).abs().min(edge(a, c, d).abs())
-    })
-}
-
-fn misses_grid(bbox: [f64; 4], margin: f64, area: impl FnOnce() -> f64) -> bool {
     let [xmin, ymin, xmax, ymax] = bbox;
     let gap = sample_gap(xmin, xmax).max(sample_gap(ymin, ymax));
     if gap <= 0.0 {
         return false;
     }
-    exceeds_edge_error(bbox, margin, area(), gap)
+    let area = edge(points[0], points[1], points[2]).abs();
+    exceeds_edge_error(bbox, 2., area, gap)
 }
 
 fn exceeds_edge_error(

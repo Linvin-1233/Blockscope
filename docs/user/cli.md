@@ -30,7 +30,7 @@ The default is `model.png` (1024 × 1024) in the current directory. If a file ex
 
 Each PNG gets one row with its actual path, dimensions and file size. The summary shows schematic dimensions, non-air blocks, entities and textures once per run. Block entities are counted separately. Peak resident memory appears where supported. File sizes and memory use decimal KB and MB.
 
-`Time` shows total and phase times in milliseconds. `load` includes opening the schematic and textures, `prepare` covers scene setup, and `draw` includes geometry built during rendering. Single PNGs show save time separately. Multiple views, bands and DDA interleave drawing and saving, so they show `draw + save`. Missing models and textures produce a warning on standard error.
+`Time` shows total and phase times in milliseconds. `load` includes opening the schematic and textures, `prepare` covers scene setup, and `draw` includes geometry built during rendering. Single PNGs show save time separately. Multiple views and bands interleave drawing and saving, so they show `draw + save`. Missing models and textures produce a warning on standard error.
 
 - `-q` / `--quiet`: print only saved paths to standard output, one per line. With `--no-file` no paths are printed.
 - `--verbose`: show triangle counts, backend details and individual resource diagnostics. By default, repeated warnings such as unavailable skins or missing sign fonts are summarized on standard error.
@@ -166,7 +166,7 @@ blockscope model.litematic --backend cpu --band-rows 64 --output bands.png
 
 Smaller bands can increase disk I/O. Geometry may also need temporary storage. The encoder writes a temporary PNG beside the target and replaces the target only after it finishes writing.
 
-`--band-rows` requires a single CPU or DDA view and a PNG file. It excludes terminal output, `--no-file`, and multiple views. `--stream-mesh` controls geometry separately.
+`--band-rows` requires a single CPU view and a PNG file. It excludes terminal output, `--no-file`, and multiple views. `--stream-mesh` controls geometry separately.
 
 Use `--force-limits` only for trusted files. Raising the [resource limits](/user/limits) can exhaust memory.
 
@@ -178,18 +178,6 @@ For byte comparisons, keep the same build, input, and assets and use `--backend 
 
 `--precision fast` saves memory by storing screen coordinates in single precision. It can change edge coverage and nearest-neighbor sampling. GPU backends ignore this setting, and their output may differ across drivers.
 
-### Experimental DDA rendering
-
-```sh
-blockscope model.litematic --backend dda --output experimental.png --json
-```
-
-DDA traces rays on the CPU and combines blocks, entities, items, and sign text at each sample. It uses the same textures and fonts as CPU rasterization. Both paths use the same depth for coincident axis-aligned faces, but DDA sorts transparent surfaces by depth at each sample. Overlapping surfaces can differ in color between paths. Scenes that replace base block geometry return `DDA_REPLACEMENT_UNSUPPORTED` and require `--backend cpu`.
-
-DDA writes one PNG in bands of 64 rows, or fewer if the image is shorter. Keep `--precision exact` and `--stream-mesh auto`. DDA rejects terminal output, greedy or quantized meshes, and explicit mesh streaming settings of `on` or `off`.
-
-The JSON report includes the backend, band height, ray count, skipped sections, and peak memory. `supplementalGeometry` is true if the renderer produced at least one extra quad, even if hidden. An empty chest record alone leaves it false.
-
 ### Automatic selection
 
 The default policy is `--auto-policy existing`. `--auto-policy cost` reports the render path and applies a pixel buffer budget. It requires `--backend auto`, a single PNG output, and no terminal options or `--band-rows`.
@@ -200,10 +188,6 @@ blockscope model.litematic --auto-policy cost --width 1024 --height 1024 --super
 ```
 
 The first command prints render statistics to standard output. On success, standard error includes a JSON record prefixed with `auto-decision `. `executed` names the actual path and the top-level `recommendation` matches it. `decisionUs` measures selection time in microseconds, not rendering time.
-
-Diagnostic `schemaVersion: 2` places `cpuMs`, `ddaMs`, and `predictedSavingMs` under `dda.reference`, rather than directly under `dda`. These estimates describe the reference machine in a [historical benchmark](/performance); they do not predict runtime on the current host. The policy does not check the processor model. Only `--backend dda` runs DDA, regardless of `dda.reference.recommendation`.
-
-The reference comparison applies to scenes similar to the benchmark's slab: roughly 2050 × 2562 blocks across and two blocks thick, with built-in colors, the default camera, four worker threads, and 1× sampling. Matching jobs report `dda.reason: "reference-only"`. Otherwise `dda.reference` is `null` and `dda.reason` identifies the mismatch.
 
 The second command limits CPU raster pixel buffers to 4 MiB. At the specified dimensions and sampling rate, each band holds 128 rows. `--pixel-budget-mib` takes a positive integer and requires `--auto-policy cost`. The budget excludes the scene, mesh, textures, encoder, and temporary files.
 

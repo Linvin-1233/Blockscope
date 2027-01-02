@@ -44,14 +44,12 @@ pub use policy::{
 
 use bin::{bin_quads, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 pub(crate) use downsample::downsample;
-pub(crate) use geometry::{on_open_edge, open_edges, quad_bounds, quad_misses_sample_grid};
 use gpu::{GpuFailure, try_render as try_gpu_render};
 use pixel_counters::PixelCounters;
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};
 use stream::chunk_ranges;
 pub use stream::{BandRenderer, BandResult, BatchedRenderer, StreamingRenderer};
 use tile::{TileProgressSink, render_tile, render_tiles_parallel};
-pub(crate) use tile::{blend, blend_additive};
 
 /// Receives `(completed_tiles, total_tiles)` from the rasterizer.
 pub type TileProgress<'a> = &'a (dyn Fn(u64, u64) + Sync);

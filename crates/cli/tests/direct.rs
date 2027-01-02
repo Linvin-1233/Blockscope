@@ -178,7 +178,7 @@ fn concurrent_outputs_skip_existing_names_as_a_group() {
     for name in ["house.png", "house-yaw-225.png"] {
         assert_eq!(std::fs::read(root.join(name)).unwrap(), b"keep");
     }
-    for (backend, expected) in [("cpu", "house-4.png"), ("dda", "house-5.png")] {
+    for expected in ["house-4.png", "house-5.png"] {
         let result = support::isolated_cli()
             .current_dir(root)
             .args([
@@ -187,7 +187,7 @@ fn concurrent_outputs_skip_existing_names_as_a_group() {
                 "64",
                 "--json",
                 "--backend",
-                backend,
+                "cpu",
                 "--band-rows",
                 "16",
             ])

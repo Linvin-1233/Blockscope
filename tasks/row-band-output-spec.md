@@ -2,7 +2,7 @@
 
 **模块** `row-band-output` · **状态** V1 已实现并通过独立验收 · 2026-12-11
 
-[能力划分](projection-memory-and-dda-capability-map.md) · [下游 DDA](hierarchical-dda-backend-spec.md) · 代码基线 `2519f09`
+[能力划分](projection-memory-and-dda-capability-map.md) · 代码基线 `2519f09`
 
 ## 目标和入口
 

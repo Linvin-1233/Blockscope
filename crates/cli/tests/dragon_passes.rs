@@ -2,9 +2,8 @@ mod support;
 
 use blockscope_entity_mesh::{PageBuilder, prepare_scene_mesh};
 use blockscope_material::{AssetSource, EntityTexturePass, MaterialSet};
-use blockscope_mesh::{BillboardMode, ColorBlockCatalog, NO_TEXTURE, RenderLayer, Rgba};
+use blockscope_mesh::{BillboardMode, NO_TEXTURE, RenderLayer, Rgba};
 use blockscope_render::band::{BandLayout, BandRenderer, Rows};
-use blockscope_render::dda::{DdaLimits, DdaRenderer};
 use blockscope_render::{
     Background, Camera, LightingProfile, RenderBackend, RenderOptions, TextureFilter,
     render_mesh_with_textures,
@@ -40,7 +39,6 @@ fn pack(root: &std::path::Path) -> MaterialSet {
 fn only_per_face_dragon_passes_light_the_visible_side_from_below() {
     let temp = tempfile::tempdir().unwrap();
     let assets = pack(temp.path());
-    let blocks = ColorBlockCatalog::new().unwrap();
     let mut failures = Vec::new();
     for (version, ticks, per_face) in [
         (4440, 0, false),   // 1.21.8 no-cull
@@ -107,7 +105,6 @@ fn only_per_face_dragon_passes_light_the_visible_side_from_below() {
             Rgba::rgb(15, 15, 15),
         );
         prepared.mesh.pages = builder.finish();
-        let snapshot = blocks.snapshot(scene.regions[0].palette.iter().cloned());
         for elevation in [-85., 85.] {
             for lighting in [LightingProfile::SimpleAoV1, LightingProfile::FlatV1] {
                 let options = RenderOptions {
@@ -123,24 +120,6 @@ fn only_per_face_dragon_passes_light_the_visible_side_from_below() {
                 let camera = Camera::new(&scene.bounds, &options).unwrap();
                 let cpu =
                     render_mesh_with_textures(&scene, &prepared.mesh, &options, textures).unwrap();
-                let mut dda = Vec::new();
-                DdaRenderer::new_with_supplement(
-                    &scene,
-                    &snapshot,
-                    Some(textures),
-                    &options,
-                    DdaLimits::default(),
-                    &prepared.mesh.pages,
-                )
-                .unwrap()
-                .render(Rows::new(
-                    BandLayout::new(&options, 16).unwrap(),
-                    |data: &[u8]| {
-                        dda.extend_from_slice(data);
-                        Ok(())
-                    },
-                ))
-                .unwrap();
                 let below = elevation < 0.;
                 let flat = lighting == LightingProfile::FlatV1;
                 let body = if flat {
@@ -158,22 +137,19 @@ fn only_per_face_dragon_passes_light_the_visible_side_from_below() {
                 } else {
                     [14, 14, 14, 255]
                 };
-                for (name, image) in [("CPU", &cpu.rgba), ("DDA", &dda)] {
-                    let pixels = [0.2, 0.5, 0.8].map(|x| {
-                        let [x, y, _] = camera.project([x, 0.5, 0.5]);
-                        image.as_chunks::<4>().0[y as usize * 64 + x as usize]
-                    });
-                    if pixels != [body, eyes, ordinary] {
-                        failures.push((
-                            name,
-                            version,
-                            ticks,
-                            elevation,
-                            lighting,
-                            pixels,
-                            [body, eyes, ordinary],
-                        ));
-                    }
+                let pixels = [0.2, 0.5, 0.8].map(|x| {
+                    let [x, y, _] = camera.project([x, 0.5, 0.5]);
+                    cpu.rgba.as_chunks::<4>().0[y as usize * 64 + x as usize]
+                });
+                if pixels != [body, eyes, ordinary] {
+                    failures.push((
+                        version,
+                        ticks,
+                        elevation,
+                        lighting,
+                        pixels,
+                        [body, eyes, ordinary],
+                    ));
                 }
             }
         }
@@ -233,7 +209,6 @@ fn push_face(builder: &mut PageBuilder, z: f64, texture: u16, layer: RenderLayer
 fn dragon_filtered_thresholds_and_eye_blends_use_independent_depth_passes() {
     let temp = tempfile::tempdir().unwrap();
     let assets = pack(temp.path());
-    let blocks = ColorBlockCatalog::new().unwrap();
     let background = Rgba::rgb(21, 30, 45);
     let mut options = RenderOptions {
         backend: RenderBackend::Cpu,
@@ -327,29 +302,7 @@ fn dragon_filtered_thresholds_and_eye_blends_use_independent_depth_passes() {
                 Ok(())
             }))
             .unwrap();
-            let mut dda_image = Vec::new();
-            let snapshot = blocks.snapshot(
-                scene
-                    .regions
-                    .iter()
-                    .flat_map(|region| region.palette.iter().cloned()),
-            );
-            DdaRenderer::new_with_supplement(
-                &scene,
-                &snapshot,
-                Some(textures),
-                &options,
-                DdaLimits::default(),
-                &prepared.mesh.pages,
-            )
-            .unwrap()
-            .render(Rows::new(layout, |data: &[u8]| {
-                dda_image.extend_from_slice(data);
-                Ok(())
-            }))
-            .unwrap();
             assert_eq!(table.rgba, band_image);
-            assert_eq!(table.rgba, dda_image);
             table.rgba.as_chunks::<4>().0[32 * 64 + 32]
         };
         // 118 and 177 give 132.75 at u=.375. A mask baked before filtering

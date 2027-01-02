@@ -7,7 +7,7 @@ description: "Sample-count calculations, resource caps, and security requirement
 
 The renderer checks both the output dimensions and the total sample count. The sample count is `width × height × supersampling factor²`.
 
-Local stills accept 33–8192 pixels per side. `blockscope model.litematic --size 8k` produces 7680×4320 at 2× sampling by default. `--size 8192 --ss 4` produces a square PNG without requiring `--force-limits`. `--ss` is short for `--supersample`. An 8192² RGBA image alone takes 256 MiB. The default CPU stream resolves small tiles. DDA and CPU bands allow up to 256 rows per band at 8192 pixels wide and 4× sampling.
+Local stills accept 33–8192 pixels per side. `blockscope model.litematic --size 8k` produces 7680×4320 at 2× sampling by default. `--size 8192 --ss 4` produces a square PNG without requiring `--force-limits`. `--ss` is short for `--supersample`. An 8192² RGBA image alone takes 256 MiB. The default CPU stream resolves small tiles. CPU bands allow up to 256 rows per band at 8192 pixels wide and 4× sampling.
 
 Above 33,554,432 samples, `auto` uses the CPU. If either side exceeds 4096, a single PNG with `--stream-mesh off` keeps the mesh and automatically draws 64 rows at a time. For multiple views use default CPU streaming. Full-frame modes such as GPU and `--quantize-mesh` must fit the sample budget even with `--force-limits` at these new sizes. `--size 8k --ss 1` fits; the GPU must also support the sampled dimensions and readback buffer. Service, Worker, animation and library defaults are unchanged.
 

@@ -27,8 +27,7 @@ Blockscope 在 Windows、Linux 和 macOS 上读取 `.litematic` v1–v7 文件�
 ## v0.6.1 功能
 
 - **实体和文字**：渲染受支持的生物、盔甲架、物品展示框，以及立式和墙式告示牌文字。具体外观取决于保存的数据、模型、贴图和字体。相机可以移动，实体保持静态姿势。
-- **实验性 DDA**：使用 CPU 射线遍历生成单视角 PNG，仅在显式指定 `--backend dda` 时启用，`auto` 不会选择 DDA。它可将受支持的实体、物品和告示牌文字与方块合成，但需要替换基础方块几何的场景须使用 CPU 光栅渲染。限制见 [CLI 参数](/zh/user/cli#实验性-dda-后端)。
-- **自动选后端与内存预算**：默认 `--auto-policy existing` 在 CPU 和 GPU 光栅器之间选择。显式启用 `--auto-policy cost` 可获取执行路径诊断，并通过 `--pixel-budget-mib` 在整帧像素缓冲超出预算时选择 CPU 分带。手动 `--band-rows` 也可减少单视角 PNG 的像素内存。场景、网格、贴图、编码器和临时文件不计入该像素预算。历史 DDA 估值不影响后端选择，也不预测当前主机性能。
+- **自动选后端与内存预算**：默认 `--auto-policy existing` 在 CPU 和 GPU 光栅器之间选择。显式启用 `--auto-policy cost` 可获取执行路径诊断，并通过 `--pixel-budget-mib` 在整帧像素缓冲超出预算时选择 CPU 分带。手动 `--band-rows` 也可减少单视角 PNG 的像素内存。场景、网格、贴图、编码器和临时文件不计入该像素预算。
 - **GPU 3D 渲染库会话**：`gpu` feature 提供可复用的渲染会话，包括通过分页几何驻留支持相机视角变化的 `PageResidencySession`。仓库的[诊断示例](/zh/performance-interactive)可测量无需逐帧编码 PNG 的完整帧。这些是库 API 和示例，不是 `blockscope view` 命令或已发布的独立桌面客户端；需要从源码集成 GPU 支持，并具备可用硬件和驱动。
 
 本版服务使用**协议 v6**，PNG 默认使用流式网格，并保留 v5 的请求内容开关和 `renderReport`。升级前请检查 `hello.protocolVersion` 并参阅[迁移说明](/zh/engine-protocol)。
