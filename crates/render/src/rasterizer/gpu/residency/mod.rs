@@ -25,6 +25,7 @@ use wgpu::util::DeviceExt;
 
 mod bundle;
 mod cells;
+pub(super) mod clusters;
 mod depth;
 mod distance;
 pub(super) use depth::{DepthTiles, Footprint};

@@ -26,7 +26,8 @@ impl<'a> PageResidencySession<'a> {
         )?;
         let budget = index_limit(options, available / 2, false);
         let prepared = |grid| {
-            let grid = drag::UploadedGrid::upload(&context, available / 2, grid, false, origin)?;
+            let grid = drag::GridUpload::new(grid, false, options.threads, budget);
+            let grid = drag::UploadedGrid::upload(&context, available / 2, grid, origin, None)?;
             context.queue.submit([])?;
             context
                 .device
@@ -97,7 +98,7 @@ impl<'a> PageResidencySession<'a> {
                 "cannot fit occupancy overview within GPU budget",
             ));
         };
-        if !session.install_grid((data, false), false) {
+        if !session.install_overview(data) {
             return Err(RenderError::unavailable("cannot upload occupancy overview"));
         }
         session.set_drag_preview(true);

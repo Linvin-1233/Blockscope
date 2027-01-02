@@ -1,3 +1,4 @@
+mod capture;
 mod fixed;
 mod index;
 mod navigation;
@@ -12,9 +13,13 @@ use blockscope_mesh::{
     MeshBatchSink, MeshPage, MeshStatistics, MeshStream, ModelQuad, block_render_bounds,
     check_page_budget,
 };
+use index::IndexedRecord;
 use reuse::Source;
 use std::ops::{ControlFlow, Deref};
 use std::sync::Arc;
+
+const BATCH_QUADS: usize = 4096;
+const PARALLEL_QUADS: usize = 65536;
 
 /// The material models and texture passes determine how many faces a record emits.
 /// Keep them readable through the stream without allowing either table to be replaced.
@@ -50,7 +55,7 @@ struct Supplement {
     resources: Resources,
     offsets: TextureOffsets,
     limits: EntityMeshLimits,
-    entities: PageIndex<Record>,
+    entities: PageIndex<IndexedRecord>,
     templates: Templates,
     fixed: fixed::Models,
     details: Option<DetailSnapshot>,
@@ -86,7 +91,27 @@ fn prepare<'a>(
     materials: Option<&MaterialSet>,
     limits: &MeshLimits,
     options: ScenePreparationOptions,
+    phase: impl FnMut(&'static str),
+) -> Result<PreparedSceneStream<'a>, ScenePreparationError> {
+    prepare_stream::<false, ()>(
+        input,
+        materials,
+        limits,
+        options,
+        phase,
+        |_, _, _| {},
+        |()| {},
+    )
+}
+
+fn prepare_stream<'a, const CAPTURE: bool, G: Default + Send>(
+    input: Source<'a>,
+    materials: Option<&MaterialSet>,
+    limits: &MeshLimits,
+    options: ScenePreparationOptions,
     mut phase: impl FnMut(&'static str),
+    observe: impl Fn(&mut G, [i32; 3], Option<&EntityQuad>) + Sync,
+    merge: impl FnMut(G),
 ) -> Result<PreparedSceneStream<'a>, ScenePreparationError> {
     let scene = &*input;
     let content = options.content;
@@ -101,14 +126,14 @@ fn prepare<'a>(
         |snapshot, source| {
             phase("scene_prepare");
             let extra_limits = EntityMeshLimits::from(limits);
+            let mut resolutions = entities::Resolutions::default();
             let (resources, signs) = prepare_resources(
                 scene,
                 source,
                 Some(&snapshot),
                 &extra_limits,
-                content,
-                limit,
-                options.threads,
+                options,
+                (CAPTURE && options.threads != 1).then_some(&mut resolutions),
             )?;
             let mut suppressed = BTreeSet::new();
             let mut requires_cpu = false;
@@ -123,17 +148,18 @@ fn prepare<'a>(
                 )?;
                 let mut entities = PageIndex::default();
                 let offsets = sources.offsets();
-                let templates = if content.include_entities {
+                let mut templates = if content.include_entities {
                     Templates::build(scene, &inputs, offsets)
                 } else {
                     Templates::default()
                 };
+                templates.resolutions = resolutions;
                 let fixed = if content.include_entities {
                     fixed::Models::build(scene, &inputs, &sources.textures, offsets, &templates)
                 } else {
                     fixed::Models::default()
                 };
-                let (mut summary, cpu, portal) = index::prepare(
+                let (mut summary, cpu, portal) = index::prepare::<CAPTURE, G>(
                     scene,
                     &inputs,
                     &sources.textures,
@@ -143,7 +169,11 @@ fn prepare<'a>(
                     &fixed,
                     options,
                     &mut entities,
+                    observe,
+                    merge,
                 )?;
+                // The replay index retains source records, not resolved poses.
+                templates.resolutions = Default::default();
                 requires_cpu = cpu;
                 uses_supplemental_portal = portal;
                 requires_cpu |= summary.statistics.billboards != 0;
@@ -335,7 +365,7 @@ impl PreparedSceneStream<'_> {
                 };
                 let mut start = 0;
                 for (j, &record) in records.iter().enumerate() {
-                    if let Record::Entity(r, i) = record
+                    if let Record::Entity(r, i) = record.source()
                         && let Some(item) =
                             self.scene.entity_instances.get(r).and_then(|v| v.get(i))
                     {
@@ -422,7 +452,7 @@ impl PreparedSceneStream<'_> {
                             ..Default::default()
                         },
                         &extra.templates,
-                        records.iter().copied(),
+                        records.iter().map(IndexedRecord::source),
                         |_, origin, q, m| {
                             if keep_face(q, m, &keep) {
                                 b.push_face(origin, q, m)?;
@@ -537,6 +567,7 @@ impl PreparedSceneStream<'_> {
                 &self.snapshot,
                 &self.textures,
                 self.options.threads,
+                false,
                 sink,
             ) {
                 Ok(()) => (),
@@ -575,6 +606,7 @@ impl PreparedSceneStream<'_> {
                 &self.snapshot,
                 &self.textures,
                 self.options.threads,
+                true,
                 &mut sink,
             ) {
                 Ok(()) => (),
@@ -604,6 +636,7 @@ impl Supplement {
         snapshot: &MaterialSnapshot,
         textures: &TextureSet,
         threads: u32,
+        unfiltered: bool,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<(), ReplayError<E>> {
         let inputs = self.resources.inputs(Some(snapshot), &self.limits);
@@ -613,13 +646,22 @@ impl Supplement {
             sink,
         };
         let pages = &self.entities.pages;
-        let parallel = !cfg!(target_arch = "wasm32")
-            && threads != 1
+        let parallel = !cfg!(target_arch = "wasm32") && threads != 1;
+        if parallel
+            && unfiltered
+            && self.statistics.quads >= (4 * BATCH_QUADS) as u64
+            && pages
+                .values()
+                .flat_map(|(_, records)| records)
+                .all(|r| r.faces() <= BATCH_QUADS)
+        {
+            self.replay_unfiltered(scene, &inputs, textures, threads, batch.sink)?;
+        } else if parallel
             && pages.len() >= 16
-            && self.statistics.quads >= 65536
+            && self.statistics.quads >= PARALLEL_QUADS as u64
             && pages.values().all(|(count, _)| *count <= 8192)
-            && batch.sink.parallel_entity_filter().is_some();
-        if parallel {
+            && batch.sink.parallel_entity_filter().is_some()
+        {
             let workers = blockscope_parallel::Workers::new(blockscope_scene::worker_count(
                 threads,
                 pages.len(),
@@ -630,7 +672,9 @@ impl Supplement {
                 // its float tables and records, and results stay in page order.
                 let mut jobs = Vec::new();
                 let mut quads = 0;
-                while let Some((count, records)) = remaining.next_if(|(n, _)| quads + n <= 65536) {
+                while let Some((count, records)) =
+                    remaining.next_if(|(n, _)| quads + n <= PARALLEL_QUADS)
+                {
                     quads += count;
                     jobs.push(records);
                 }
@@ -645,7 +689,7 @@ impl Supplement {
                             self.offsets,
                             &SignAudit::default(),
                             &self.templates,
-                            records.iter().copied(),
+                            records.iter().map(IndexedRecord::source),
                             |_, origin, quad, mode| {
                                 if keep_face(quad, mode, &keep) {
                                     builder.push_face(origin, quad, mode)?;
@@ -674,7 +718,7 @@ impl Supplement {
                     self.offsets,
                     &SignAudit::default(),
                     &self.templates,
-                    records.iter().copied(),
+                    records.iter().map(IndexedRecord::source),
                     |_, origin, quad, mode| batch.push(origin, quad, mode),
                 )?;
             }
@@ -693,10 +737,12 @@ impl Supplement {
     }
 }
 
+fn fixed_face(quad: &EntityQuad, mode: FaceMode) -> bool {
+    !matches!(mode, FaceMode::Model(_)) && quad.billboard == blockscope_mesh::BillboardMode::None
+}
+
 fn keep_face(quad: &EntityQuad, mode: FaceMode, keep: impl FnOnce([f32; 3], u16) -> bool) -> bool {
-    matches!(mode, FaceMode::Model(_))
-        || quad.billboard != blockscope_mesh::BillboardMode::None
-        || keep(quad.normal.map(|v| v as f32), quad.texture)
+    !fixed_face(quad, mode) || keep(quad.normal.map(|v| v as f32), quad.texture)
 }
 
 struct Batch<'a, F> {
@@ -715,7 +761,6 @@ impl<F> Batch<'_, F> {
     where
         F: MeshBatchSink<E>,
     {
-        const BATCH_QUADS: usize = 4096;
         if !keep_face(quad, mode, |n, t| self.sink.keep_entity_face(n, t)) {
             return Ok(());
         }

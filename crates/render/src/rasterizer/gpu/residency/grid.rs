@@ -234,6 +234,7 @@ fn encode_grid<const SHARE: bool>(
     let mut fits = true;
     let mut replay = false;
     let mut large_glass = false;
+    let mut separate_fluids = true;
     let mut bricks = Vec::new();
     if sparse {
         bricks
@@ -271,6 +272,7 @@ fn encode_grid<const SHARE: bool>(
         }
         Some((data[tile] - 1 + x % 8 + 8 * (y % 8 + 8 * (z % 8))) as usize)
     };
+    let direct = !SHARE && !uniform && hidden_models.is_empty() && suppressed.is_none();
     mesher.visit_voxels(
         options.threads,
         if uniform { 1 } else { usize::MAX },
@@ -286,14 +288,29 @@ fn encode_grid<const SHARE: bool>(
             if fluid.is_some_and(|(_, pure, mask, _)| pure && mask == 0) && !block.occludes() {
                 return;
             }
-            let hidden = (!hidden_models.is_empty()
-                && hidden_models.binary_search(&p.map(i64::from)).is_ok())
-                || suppressed.is_some_and(|set| set.contains(&p.map(i64::from)));
             let Some(model) = models.get_mut(state as usize) else {
                 fits = false;
                 return;
             };
+            // A dry owner with no spills can usually write the palette word
+            // directly. Preserve links already installed by neighbouring faces.
+            if direct && fluid.is_none() && *model != 0 && spill[state as usize] & !(1 << 13) == 0 {
+                let [x, y, z] = std::array::from_fn(|a| (p[a] - base[a]) as u32 + 1);
+                let Some(i) = slot(&mut data, &mut bricks, &mut cache, x, y, z) else {
+                    fits = false;
+                    return;
+                };
+                let cell = if sparse { &mut bricks[i] } else { &mut data[i] };
+                if *cell == 0 {
+                    *cell = *model | (u32::from(block.occludes()) << 31);
+                    return;
+                }
+            }
+            let hidden = (!hidden_models.is_empty()
+                && hidden_models.binary_search(&p.map(i64::from)).is_ok())
+                || suppressed.is_some_and(|set| set.contains(&p.map(i64::from)));
             replay |= fluid.is_some();
+            separate_fluids &= fluid.is_none_or(|(_, pure, ..)| pure);
             if *model == 0 {
                 let faces = if fluid.is_some_and(|(_, pure, ..)| pure) {
                     &[][..]
@@ -696,7 +713,7 @@ fn encode_grid<const SHARE: bool>(
         return None;
     }
     if sparse {
-        super::distance::axial_runs(tiles, &mut data[8..words as usize]);
+        super::distance::pack(tiles, &mut data[8..words as usize], &bricks);
     }
     data[3] = data.len() as u32 - 9;
     if !sparse && suppressed.is_some() {
@@ -718,6 +735,11 @@ fn encode_grid<const SHARE: bool>(
     if let Source::Rows(rows) = mesher {
         data[offset_base + 63] = rows::ROWS;
         rows.append(&mut data, &row_models, limit as usize)?;
+    } else if !sparse && !focused && suppressed.is_none() {
+        let stacked = data[offset_base + 64] & 4 != 0;
+        if !stacked || (!SHARE && separate_fluids && hidden_models.is_empty()) {
+            super::drag::projection::append(&mut data, &models, limit as usize);
+        }
     }
     Some((data, sparse))
 }

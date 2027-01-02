@@ -10,6 +10,7 @@ pub(super) fn clip(
     origin: [i32; 3],
     cell_size: u32,
     details: bool,
+    tiled: bool,
 ) -> Option<([u32; 2], [u32; 2])> {
     let screen = [camera.size[0], camera.size[1]].map(f64::from);
     let scale = f64::from(camera.right[3]);
@@ -54,7 +55,10 @@ pub(super) fn clip(
         }
     }
     // Keep one invocation for the completion tag even for a fully panned view.
-    let start = std::array::from_fn(|i| (lo[i] as u32).min(screen[i] as u32 - 1));
+    // Align outwards so the lanes of an 8x8 group read one candidate
+    // list rather than up to four. Keep the original far edge.
+    let align = if tiled { 8 } else { 1 };
+    let start = std::array::from_fn(|i| (lo[i] as u32).min(screen[i] as u32 - 1) / align * align);
     let size = std::array::from_fn(|i| (hi[i].ceil() as u32).saturating_sub(start[i]).max(1));
     // Clearing the target costs bandwidth; skip it for broadly occupied views.
     let cost = if details { 1. } else { 2. };

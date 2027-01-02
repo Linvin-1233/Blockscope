@@ -43,7 +43,7 @@ pub(super) struct GpuContext {
     pub(super) state_table_layout: wgpu::BindGroupLayout,
     mesh: OnceLock<MeshPipelines>,
     pub(super) navigation_compute: bool,
-    pub(super) navigation_pipeline: [OnceLock<Option<super::residency::NavigationPipeline>>; 11],
+    pub(super) navigation_pipeline: [OnceLock<Option<super::residency::NavigationPipeline>>; 25],
     pub(super) resident_pipelines: OnceLock<super::residency::ResidentPipelines>,
     pub(super) wboit_supported: bool,
     /// Whether the adapter supports `TIMESTAMP_QUERY` and the device was

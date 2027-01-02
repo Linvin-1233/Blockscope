@@ -1,6 +1,6 @@
 //! Native navigation viewer. Only open trusted local schematics and resource jars.
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
-use blockscope_material::{AssetSource, MaterialSet};
+use blockscope_material::MaterialSet;
 use blockscope_mesh::MeshLimits;
 use blockscope_render::{
     Camera, GpuPresenter, NavigationScene, NavigationSession, PageResidencySession, RenderBackend,
@@ -19,11 +19,20 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
+#[path = "viewer/assets.rs"]
+mod assets;
+#[cfg(windows)]
+#[path = "viewer/driver.rs"]
+mod driver;
 #[path = "viewer/loading.rs"]
 mod loading;
 #[path = "viewer/scale.rs"]
 mod scale;
 use scale::Scale;
+
+#[cfg(windows)]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -442,6 +451,11 @@ fn prepare<'a>(
     prepared: &'a mut Option<NavigationScene<'a>>,
 ) -> Result<(&'a NavigationScene<'a>, RenderOptions)> {
     std::thread::Builder::new().spawn(PageResidencySession::warm_up_device)?;
+    let assets = if args.jar.is_dir() {
+        None
+    } else {
+        Some(assets::start(args.jar.clone())?)
+    };
     let scene = scene.insert(
         LitematicFile::parse_for_render(
             &std::fs::read(&args.schematic)?,
@@ -468,7 +482,9 @@ fn prepare<'a>(
     let scene = &*scene;
     {
         std::thread::Builder::new().spawn(PageResidencySession::navigation_warmup(scene))?;
-        let source = if args.jar.is_dir() {
+        let materials = if let Some(job) = assets {
+            job.join().map_err(|_| "asset loading panicked")??
+        } else {
             let target = scene.metadata.minecraft_data_version;
             let client = blockscope_cli::client::select(std::slice::from_ref(&args.jar), target)
                 .ok_or("no client jar with a world_version")?;
@@ -477,13 +493,8 @@ fn prepare<'a>(
                 client.path.display(),
                 client.version.world_version
             );
-            client.source
-        } else {
-            let mut source = AssetSource::new();
-            source.add_jar(&args.jar)?;
-            source
+            MaterialSet::open(client.source)?
         };
-        let materials = MaterialSet::open(source)?;
         let prepared = prepared.insert(NavigationScene::new(
             scene,
             &materials,
@@ -565,6 +576,8 @@ fn main() -> Result<()> {
     let boot = Instant::now();
     let args = Args::parse();
     let options = initial_view(args.width.get(), args.height.get(), args.offscreen)?;
+    #[cfg(windows)]
+    driver::configure();
     if !args.offscreen {
         return loading::run(args, options);
     }

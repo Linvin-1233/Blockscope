@@ -1,4 +1,8 @@
 use super::*;
+use blockscope_entity_mesh::PreparedSceneStream;
+
+#[path = "stream/capture.rs"]
+mod capture;
 
 #[test]
 fn filtered_stream_shares_dense_pages_without_changing_order_or_page_accounting() {
@@ -211,6 +215,7 @@ fn stream_orders_entities_signs_and_remote_detail_faces_by_layer_then_origin() {
     mixed.regions[0].block_entities[0]
         .data
         .insert("Text1".into(), NbtValue::String("A".into()));
+    capture::check_sign_faces(&materials, &mixed.regions[0].block_entities[0]);
     let mut orb = mixed.regions[0].entities[0].clone();
     orb.local_pos = [-0.5, 0.5, 0.5];
     orb.id = "minecraft:experience_orb".into();
@@ -277,6 +282,103 @@ fn stream_orders_entities_signs_and_remote_detail_faces_by_layer_then_origin() {
     });
     assert_eq!(result.unwrap(), ControlFlow::Break("stop at blocks"));
     assert_eq!(calls, 1);
+}
+
+#[test]
+fn parallel_supplement_matches_serial_batches_and_first_limit_across_record_splits() {
+    let mut scene = scene("minecraft:air", true, false);
+    let region = &mut scene.regions[0];
+    let example = region.entities.pop().unwrap();
+    // Interleave origins in source order. The records on each page emit multiple
+    // faces and the 4096-face replay cuts can fall inside a model.
+    for i in 0..769 {
+        let mut entity = example.clone();
+        entity.local_pos = [(i % 3) as f64 * 32.0, i as f64 / 256.0, 0.25];
+        if i % 53 == 0 {
+            entity.data.insert("Glowing".into(), NbtValue::Byte(1));
+        }
+        region.entities.push(entity);
+    }
+    let prepare = |threads, limits: &MeshLimits| {
+        prepare_scene_stream(
+            &scene,
+            None,
+            limits,
+            ScenePreparationOptions {
+                threads,
+                ..Default::default()
+            },
+        )
+    };
+    let serial = prepare(1, &MeshLimits::default()).unwrap();
+    let parallel = prepare(4, &MeshLimits::default()).unwrap();
+    assert_eq!(serial.report.entities, parallel.report.entities);
+    assert_eq!(serial.report.diagnostics, parallel.report.diagnostics);
+    assert_eq!(serial.render_bounds, parallel.render_bounds);
+    assert_eq!(serial.requires_cpu, parallel.requires_cpu);
+    let mut expected = Vec::new();
+    assert_eq!(
+        serial
+            .try_stream_supplement(|batch| {
+                expected.push(batch);
+                ControlFlow::<()>::Continue(())
+            })
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
+    let mut expected = expected.into_iter();
+    let first = expected.next().unwrap();
+    let stopped = parallel.try_stream_supplement(ControlFlow::Break).unwrap();
+    assert_eq!(stopped.break_value().unwrap(), first);
+    let mut expected = std::iter::once(first).chain(expected);
+    let all = parallel
+        .try_stream_supplement(|batch| {
+            assert_eq!(batch, expected.next().unwrap());
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    assert_eq!(all, ControlFlow::Continue(()));
+    assert!(expected.next().is_none());
+
+    let faces = serial.report.entities.quads as usize;
+    for limits in [
+        MeshLimits {
+            max_quads: faces - 1,
+            max_vertices: (faces - 2) * 4 + 3,
+            ..Default::default()
+        },
+        MeshLimits {
+            max_quads: faces - 1,
+            max_vertices: (faces - 1) * 4,
+            ..Default::default()
+        },
+        MeshLimits {
+            max_pages: 2,
+            max_quads: faces / 2,
+            ..Default::default()
+        },
+    ] {
+        let first = prepare(1, &limits).err().unwrap();
+        let other = prepare(4, &limits).err().unwrap();
+        let captured = PreparedSceneStream::prepare_with_faces(
+            &scene,
+            None,
+            &limits,
+            ScenePreparationOptions {
+                threads: 4,
+                ..Default::default()
+            },
+            |_: &mut (), _, _| true,
+            |_, ()| true,
+        )
+        .err()
+        .unwrap();
+        assert_eq!((first.code, &first.message), (other.code, &other.message));
+        assert_eq!(
+            (first.code, first.message),
+            (captured.code, captured.message)
+        );
+    }
 }
 
 #[test]
@@ -524,4 +626,8 @@ fn stream_requires_cpu_for_used_dragon_texture_passes() {
     assert!(!full.mesh.has_billboards());
     assert!(full.textures.has_entity_texture_passes());
     compare_stream(&scene, Some(&materials), Default::default(), &full);
+    scene.regions[0]
+        .entities
+        .extend(capture::display_scene(512).regions.remove(0).entities);
+    assert!(capture::rejected_capture(&scene, Some(&materials)).requires_cpu);
 }

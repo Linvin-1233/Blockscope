@@ -168,12 +168,7 @@ impl EntityMesh {
 }
 
 impl EntityMeshLimits {
-    fn check_push<T>(
-        &self,
-        quads: usize,
-        pages: &BTreeMap<[i32; 3], T>,
-        origin: [i32; 3],
-    ) -> Result<(), EntityMeshError> {
+    pub(crate) fn check_quads(&self, quads: usize) -> Result<(), EntityMeshError> {
         if quads >= self.max_quads {
             return Err(EntityMeshError::limit(format!(
                 "entity mesh exceeds {} quads",
@@ -186,6 +181,16 @@ impl EntityMeshLimits {
                 self.max_vertices
             )));
         }
+        Ok(())
+    }
+
+    fn check_push<T>(
+        &self,
+        quads: usize,
+        pages: &BTreeMap<[i32; 3], T>,
+        origin: [i32; 3],
+    ) -> Result<(), EntityMeshError> {
+        self.check_quads(quads)?;
         if pages.len() >= self.max_pages && !pages.contains_key(&origin) {
             return Err(EntityMeshError::limit(format!(
                 "entity mesh exceeds {} pages",
@@ -227,7 +232,13 @@ impl<R: PartialEq> PageIndex<R> {
         record: R,
         n: usize,
     ) -> Result<(), EntityMeshError> {
-        limits.check_push(self.quads.saturating_add(n - 1), &self.pages, origin)?;
+        // Only the first face can open a page. Later faces must fail on the
+        // first exhausted quota, even if the run would exceed both.
+        limits.check_push(self.quads, &self.pages, origin)?;
+        let capacity = limits.max_quads.min(limits.max_vertices / 4);
+        if n > capacity - self.quads {
+            limits.check_quads(capacity)?;
+        }
         let (count, records) = self.pages.entry(origin).or_default();
         *count += n;
         if records.last() != Some(&record) {

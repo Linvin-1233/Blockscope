@@ -1,52 +1,61 @@
 use blockscope_entity_mesh::PreparedSceneStream;
 #[path = "coverage.rs"]
 mod coverage;
+#[path = "cubes.rs"]
+mod cubes;
 #[path = "details.rs"]
 mod details;
+#[path = "models.rs"]
+mod models;
 #[path = "navigation_pipeline.rs"]
 mod pipeline;
+pub(super) use pipeline::GridUpload;
+#[cfg(windows)]
+#[path = "pipeline_cache.rs"]
+mod pipeline_cache;
+#[path = "projection.rs"]
+pub(super) mod projection;
+#[path = "sheets.rs"]
+mod sheets;
+#[path = "skips.rs"]
+mod skips;
+#[path = "surface.rs"]
+mod surface;
 use super::super::camera_uniform_for_bounds_with_origin;
 use super::*;
 
 #[derive(Clone)]
 pub(in super::super) enum NavigationPipeline {
-    Compute(wgpu::ComputePipeline),
+    Compute(wgpu::ComputePipeline, Option<projection::Shaders>),
     Fragment(wgpu::RenderPipeline),
-}
-
-// Keep dispatch dimensions and WGSL specialization in sync.
-const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
-fn group(mode: Layers) -> [u32; 2] {
-    if matches!(mode, Layers::Mixed | Layers::OpaqueDetails) && APPLE_SILICON {
-        [8, 16]
-    } else if matches!(mode, Layers::Mixed | Layers::Stacked) && !APPLE_SILICON {
-        [8, 4]
-    } else if !APPLE_SILICON {
-        [8, 8]
-    } else {
-        [4, 16]
-    }
 }
 
 #[path = "layers.rs"]
 pub(super) mod layers;
-use layers::Layers;
+use layers::{APPLE_SILICON, Layers, group};
+
+// Keep the immutable addresses between the two camera coefficient ranges.
+// One queue write updates both ranges and the completion tag together.
+struct FrameHeader {
+    offset: u64,
+    words: [u32; 63],
+}
 
 pub(super) struct UploadedGrid {
     cells: wgpu::Buffer,
-    entry: Option<u64>,
+    entry: Option<FrameHeader>,
     cell_size: u32,
     origin: [i32; 3],
     pipeline: NavigationPipeline,
     sparse: bool,
     details: bool,
     layers: Layers,
+    projection_groups: u32,
 }
 
 pub(super) struct Preview {
-    clip_bounds: Bounds,
     cells: wgpu::Buffer,
-    entry: Option<u64>,
+    entry: Option<FrameHeader>,
     cell_size: u32,
     // A detail upload can be centered on a panned camera.
     origin: [i32; 3],
@@ -56,8 +65,10 @@ pub(super) struct Preview {
     pipeline: NavigationPipeline,
     sparse: bool,
     details: bool,
+    clip_bounds: Bounds,
     layers: Layers,
     status: RayStatus,
+    projection: Option<projection::Pass>,
     split_view: Option<(Camera, blockscope_material::TextureFilter, bool)>,
     linear: std::sync::OnceLock<Option<NavigationPipeline>>,
     inputs: wgpu::BindGroup,
@@ -105,11 +116,11 @@ impl<'a> PageResidencySession<'a> {
         )
         .map_err(|_| RenderError::navigation_budget())?;
         let limit = budget - budget / 4;
-        let mut index_bytes = self.drag.as_ref().unwrap().cells.size();
+        let mut index_bytes = self.drag.as_ref().unwrap().index_bytes();
         if let Some(overview) = &self.overview {
-            index_bytes += overview.cells.size();
+            index_bytes += overview.index_bytes();
             if index_bytes > limit {
-                index_bytes = overview.cells.size();
+                index_bytes = overview.index_bytes();
                 self.restore_overview();
             }
         }
@@ -134,6 +145,7 @@ impl<'a> PageResidencySession<'a> {
                 &preview.cells,
                 &targets.color_view,
                 &preview.status,
+                preview.projection.as_ref(),
             );
         }
         self.targets = targets;
@@ -187,23 +199,31 @@ impl<'a> PageResidencySession<'a> {
         max_pages: usize,
         max_bytes: u64,
         pages_per_frame: usize,
-        extra: Option<&PreparedSceneStream<'_>>,
+        extra: Option<(&PreparedSceneStream<'_>, Option<clusters::Clusters>)>,
     ) -> Result<Self, RenderError> {
         let camera = Camera::new(&scene.bounds, options)?;
         let (_, origin) = super::super::camera_uniform(scene, &camera)?;
-        let mut grid = std::thread::scope(|scope| {
-            if extra.is_none() {
-                let _ = std::thread::Builder::new()
-                    .spawn_scoped(scope, || Self::warm_up_navigation(scene));
-            }
-            grid::encode(
-                grid::Source::Pages(&mesher),
-                scene,
-                origin,
-                options,
-                overview::index_limit(options, max_bytes, extra.is_none()),
-                extra.map(PreparedSceneStream::suppressed_blocks),
-            )
+        // Join only the selected shader, after allocation and atlas upload.
+        // A speculative sheet compilation must not delay the fallback path.
+        if extra.is_none() && layers::stacked(scene) {
+            let _ = std::thread::Builder::new().spawn(Self::navigation_warmup(scene));
+        }
+        let limit = overview::index_limit(options, max_bytes, extra.is_none());
+        let mut grid = grid::encode(
+            grid::Source::Pages(&mesher),
+            scene,
+            origin,
+            options,
+            limit,
+            extra.as_ref().map(|(stream, _)| stream.suppressed_blocks()),
+        )
+        .map(|grid| GridUpload::new(grid, extra.is_some(), options.threads, limit));
+        let extra = extra.map(|(stream, clusters)| {
+            let plan = clusters.and_then(|clusters| {
+                grid.as_mut()?
+                    .prepare_clusters(clusters, scene, origin, options, limit)
+            });
+            (stream, plan)
         });
         let mut session = Self::allocate(
             Some(mesher),
@@ -215,16 +235,16 @@ impl<'a> PageResidencySession<'a> {
             pages_per_frame,
             extra.is_none(),
         )?;
+        let supplemental = extra.is_some();
         let mut clip_bounds = scene.bounds;
-        if let Some(extra) = extra {
-            let (words, sparse) = grid.as_mut().ok_or_else(|| {
+        if let Some((extra, plan)) = extra {
+            let grid = grid.as_mut().ok_or_else(|| {
                 RenderError::unavailable("full block grid required for supplemental geometry")
             })?;
-            let budget = session.max_bytes - session.max_bytes / 4;
-            clip_bounds = details::append(words, *sparse, extra, origin, options, budget)?;
+            clip_bounds = grid.append_details(&session, extra, origin, options, plan)?;
         }
-        let full = grid.is_some_and(|grid| session.install_grid(grid, extra.is_some()));
-        if !full && extra.is_some() {
+        let full = grid.is_some_and(|grid| session.install_grid(grid));
+        if !full && supplemental {
             return Err(RenderError::unavailable(
                 "cannot upload combined navigation index",
             ));
@@ -234,7 +254,7 @@ impl<'a> PageResidencySession<'a> {
         }
         if full
             || overview::build(&session, textures, None)
-                .is_some_and(|data| session.install_grid((data, false), false))
+                .is_some_and(|data| session.install_overview(data))
         {
             session.set_drag_preview(true);
         }
@@ -250,54 +270,6 @@ impl<'a> PageResidencySession<'a> {
     /// occupancy overview, `None` for the original page renderer.
     pub fn navigation_cell_size(&self) -> Option<u32> {
         self.drag.as_ref().filter(|p| p.active).map(|p| p.cell_size)
-    }
-
-    /// Start only the shared device until the scene can predict the shader layout.
-    pub fn warm_up_device() -> Result<(), RenderError> {
-        backend::shared_context()
-            .map(drop)
-            .map_err(GpuFailure::into_error)
-    }
-
-    /// Call on a worker while decoding the scene to overlap device setup.
-    pub fn warm_up_gpu() -> Result<(), RenderError> {
-        let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-        let _ = Preview::pipeline(&context, false, false, false, Layers::Dense);
-        Ok(())
-    }
-
-    /// Compile the likely shader early; the encoded grid makes the final selection.
-    pub fn warm_up_navigation(scene: &Scene) -> Result<(), RenderError> {
-        Self::navigation_warmup(scene)()
-    }
-
-    /// The job owns only the predicted layout, so preparation can continue
-    /// through material resolution and grid encoding while the driver compiles.
-    pub fn navigation_warmup(scene: &Scene) -> impl FnOnce() -> Result<(), RenderError> + use<> {
-        let details = blockscope_entity_mesh::has_supplemental_geometry(scene, Default::default());
-        let sparse = grid::needs_tiles(scene.bounds.size(), u64::MAX);
-        let stacked = !details && !sparse && layers::stacked(scene);
-        move || {
-            let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-            // Indexing determines whether translucent geometry needs sample
-            // ordering. Warm both possible layouts while materials resolve.
-            let (primary, alternate) = if details {
-                (Layers::OpaqueDetails, Some(Layers::Mixed))
-            } else {
-                (
-                    Layers::blocks(sparse, stacked),
-                    (!stacked).then_some(Layers::Oversized),
-                )
-            };
-            let warm = |mode| Preview::pipeline(&context, sparse, details, false, mode);
-            std::thread::scope(|scope| {
-                if let Some(mode) = alternate {
-                    let _ = std::thread::Builder::new().spawn_scoped(scope, move || warm(mode));
-                }
-                warm(primary);
-            });
-            Ok(())
-        }
     }
 
     /// Keep one ray renderer for both moving and stationary interactive
@@ -337,20 +309,34 @@ impl<'a> PageResidencySession<'a> {
         ) else {
             return false;
         };
-        self.install_grid(grid, false)
+        self.install_grid(GridUpload::new(
+            grid,
+            false,
+            self.base_options.threads,
+            self.max_bytes,
+        ))
     }
 
-    pub(super) fn install_grid(&mut self, grid: (Vec<u32>, bool), details: bool) -> bool {
+    pub(super) fn install_overview(&mut self, data: Vec<u32>) -> bool {
+        self.install_grid(GridUpload::new(
+            (data, false),
+            false,
+            self.base_options.threads,
+            self.max_bytes,
+        ))
+    }
+
+    fn install_grid(&mut self, grid: GridUpload) -> bool {
         let Some(index) = UploadedGrid::upload(
             &self.context,
             self.max_bytes,
             grid,
-            details,
             self.frame_origin,
+            Some(&self.atlas),
         ) else {
             return false;
         };
-        self.max_bytes -= index.cells.size();
+        self.max_bytes -= index.index_bytes();
         self.drag = Some(Preview::new(self, index));
         true
     }
@@ -379,7 +365,7 @@ impl<'a> PageResidencySession<'a> {
         {
             return false;
         }
-        let bytes = detail.grid.cells.size();
+        let bytes = detail.grid.index_bytes();
         if bytes > self.max_bytes - self.max_bytes / 4 {
             return false;
         }
@@ -393,7 +379,7 @@ impl<'a> PageResidencySession<'a> {
 
     pub(in super::super) fn restore_overview(&mut self) {
         if let Some(overview) = self.overview.take() {
-            self.max_bytes += self.drag.replace(overview).unwrap().cells.size();
+            self.max_bytes += self.drag.replace(overview).unwrap().index_bytes();
         }
     }
 
@@ -430,20 +416,26 @@ impl<'a> PageResidencySession<'a> {
             return self.draw_bands(options, rows, start);
         }
         let cells = &preview.cells;
-        if let Some(address) = preview.entry {
-            let coefficients = grid::entry_planes(&camera, self.bounds, self.width, self.height);
-            self.context
-                .queue
-                .write_buffer(cells, address, bytemuck::cast_slice(&coefficients));
+        let status = &mut preview.status;
+        if let Some(header) = &mut preview.entry {
+            let planes = grid::entry_planes(&camera, self.bounds, self.width, self.height);
+            header.words[..45].copy_from_slice(planes.as_flattened());
             if preview.details {
-                let coefficients =
-                    details::intercept(&camera, preview.origin, self.width, self.height);
-                self.context.queue.write_buffer(
-                    cells,
-                    address + 48 * 4,
-                    bytemuck::cast_slice(&coefficients),
-                );
+                header.words[48..61].copy_from_slice(&details::intercept(
+                    &camera,
+                    preview.origin,
+                    self.width,
+                    self.height,
+                ));
             }
+            // A successful Metal poll can still have stale readback.
+            status.frame = (status.frame + 1) & 31;
+            header.words[62] = status.frame;
+            self.context.queue.write_buffer(
+                cells,
+                header.offset,
+                bytemuck::cast_slice(&header.words),
+            );
         }
         let view = camera;
         let mut camera =
@@ -463,7 +455,7 @@ impl<'a> PageResidencySession<'a> {
                         preview.details,
                         false,
                         false,
-                        matches!(preview.pipeline, NavigationPipeline::Compute(_)),
+                        matches!(preview.pipeline, NavigationPipeline::Compute(..)),
                         preview.layers,
                     )
                 })
@@ -486,13 +478,14 @@ impl<'a> PageResidencySession<'a> {
         // so every band uses the same absolute pixel coordinates.
         camera.size[2..].copy_from_slice(&[0., rows.start as f32]);
         if rows == (0..self.height)
-            && matches!(pipeline, NavigationPipeline::Compute(_))
+            && matches!(pipeline, NavigationPipeline::Compute(..))
             && let Some((offset, size)) = coverage::clip(
                 &camera,
                 preview.clip_bounds,
                 preview.origin,
                 preview.cell_size,
                 preview.details,
+                preview.layers.tiled(),
             )
         {
             camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
@@ -511,26 +504,45 @@ impl<'a> PageResidencySession<'a> {
             });
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
-        let status = &mut preview.status;
-        if let Some(address) = preview.entry {
-            // A failed Metal command buffer can leave a successful poll and
-            // stale readback. Require this frame's tag from the shader.
-            status.frame = (status.frame + 1) & 31;
-            queue.write_buffer(cells, address + 62 * 4, bytemuck::bytes_of(&status.frame));
-        }
         encoder.clear_buffer(&status.flag, 0, None);
         match pipeline {
-            NavigationPipeline::Compute(pipeline) => {
-                let mut pass = encoder.begin_compute_pass(&Default::default());
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, self.atlas.bind_group(options.texture_filter), &[]);
-                pass.set_bind_group(1, &self.camera_bind_group, &[]);
-                pass.set_bind_group(2, &preview.inputs, &[]);
-                pass.dispatch_workgroups(
-                    extent[0].div_ceil(group(preview.layers)[0]),
-                    extent[1].div_ceil(group(preview.layers)[1]),
-                    1,
-                );
+            NavigationPipeline::Compute(pipeline, shaders) => {
+                let [x, y] = group(preview.layers);
+                let full = [extent[0].div_ceil(x), extent[1].div_ceil(y), 1];
+                if let Some(projection) = &preview.projection {
+                    projection.encode(&mut encoder, full[0] * x);
+                }
+                let dispatch = |encoder: &mut wgpu::CommandEncoder,
+                                p: &wgpu::ComputePipeline,
+                                args: Option<&wgpu::Buffer>,
+                                split: Option<&surface::Split>| {
+                    let mut pass = encoder.begin_compute_pass(&Default::default());
+                    pass.set_bind_group(0, self.atlas.bind_group(options.texture_filter), &[]);
+                    pass.set_bind_group(1, &self.camera_bind_group, &[]);
+                    pass.set_bind_group(2, &preview.inputs, &[]);
+                    if let Some(split) = split {
+                        return split.encode(&mut pass, p, full);
+                    }
+                    pass.set_pipeline(p);
+                    if let Some(buffer) = args {
+                        pass.dispatch_workgroups_indirect(buffer, 0);
+                    } else {
+                        pass.dispatch_workgroups(full[0], full[1], 1);
+                    }
+                };
+                let split = shaders.as_ref().and_then(|s| s.split.as_ref());
+                if let Some(ordered) = shaders.as_ref().and_then(|s| s.ordered.as_ref()) {
+                    dispatch(&mut encoder, ordered, None, split);
+                    let args =
+                        preview
+                            .projection
+                            .as_ref()
+                            .unwrap()
+                            .size_replay(&mut encoder, queue, full);
+                    dispatch(&mut encoder, pipeline, args, None);
+                } else {
+                    dispatch(&mut encoder, pipeline, None, split);
+                }
             }
             NavigationPipeline::Fragment(pipeline) => {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -656,56 +668,43 @@ impl UploadedGrid {
     pub(super) fn upload(
         context: &backend::GpuContext,
         available: u64,
-        (data, sparse): (Vec<u32>, bool),
-        details: bool,
+        mut grid: GridUpload,
         origin: [i32; 3],
+        atlas: Option<&atlas::CachedAtlas>,
     ) -> Option<Self> {
         let device = &context.device;
-        let limits = device.limits();
-        let bytes = data.len() as u64 * 4;
+        let limit = (available - available / 4)
+            .min(device.limits().max_storage_buffer_binding_size)
+            .min(device.limits().max_buffer_size);
+        let (layers, pipeline, projection_groups, cells) =
+            if let Some((mode, pipeline, cells)) = grid.clustered.take() {
+                let groups = if mode.tiled() {
+                    grid.data[grid.header + 61].div_ceil(128)
+                } else {
+                    0
+                };
+                (mode, pipeline, groups, cells)
+            } else {
+                grid.select_pipeline(context, limit, atlas)?
+            };
+        let GridUpload {
+            data,
+            sparse,
+            details,
+            header,
+            ..
+        } = grid;
         let overview = data[7] == 0;
+        let bytes = cells.size();
         let cell_size = if overview {
             f32::from_bits(data[3]) as u32
         } else {
             1
         };
-        if bytes > available - available / 4
-            || bytes > limits.max_storage_buffer_binding_size
-            || bytes > limits.max_buffer_size
-        {
-            return None;
-        }
-        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        let cells = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("navigation voxels"),
-            size: bytes,
-            mapped_at_creation: false,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        });
-        if pollster::block_on(memory.pop()).is_some() {
-            return None;
-        }
-        // A mapped-at-creation buffer can require a second allocation as
-        // large as the whole index. Bound staging even for giant schematics.
-        const WINDOW: usize = if APPLE_SILICON { 4 << 20 } else { 64 << 20 };
-        for (i, chunk) in bytemuck::cast_slice(&data).chunks(WINDOW).enumerate() {
-            let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-            context
-                .queue
-                .write_buffer(&cells, (i * WINDOW) as u64, chunk);
-            if pollster::block_on(memory.pop()).is_some() {
-                return None;
-            }
-            if (i + 1) * WINDOW < bytes as usize {
-                context.queue.submit([])?;
-                device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-            }
-        }
-        let header = data[7] as usize + 9 + if sparse { 65536 } else { 0 };
-        let layers = Layers::select(&data, header, sparse, details);
-        let pipeline = Preview::pipeline(context, sparse, details, overview, layers)?;
         if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-            eprintln!("navigation index={bytes} layout={layers:?} sparse={sparse}");
+            eprintln!(
+                "navigation index={bytes} layers={layers:?} projection_groups={projection_groups}"
+            );
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             {
                 use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
@@ -716,13 +715,17 @@ impl UploadedGrid {
         }
         Some(Self {
             cells,
-            entry: (!overview).then_some(4 * header as u64),
+            entry: (!overview).then(|| FrameHeader {
+                offset: 4 * header as u64,
+                words: data[header..header + 63].try_into().unwrap(),
+            }),
             cell_size,
             origin,
             pipeline,
             sparse,
             details,
             layers,
+            projection_groups,
         })
     }
 }
@@ -739,7 +742,15 @@ impl Preview {
             sparse,
             details,
             layers,
+            projection_groups,
         } = index;
+        let projection = projection::Pass::new(
+            device,
+            &pipeline,
+            &cells,
+            &session.camera_buffer,
+            projection_groups,
+        );
         let status = RayStatus {
             flag: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("ray budget"),
@@ -758,9 +769,9 @@ impl Preview {
             &cells,
             &session.targets.color_view,
             &status,
+            projection.as_ref(),
         );
         Self {
-            clip_bounds: session.bounds,
             cells,
             entry,
             cell_size,
@@ -771,43 +782,17 @@ impl Preview {
             pipeline,
             sparse,
             details,
+            clip_bounds: session.bounds,
             layers,
             status,
+            projection,
             split_view: None,
             linear: std::sync::OnceLock::new(),
             inputs,
         }
     }
 
-    fn bind(
-        device: &wgpu::Device,
-        pipeline: &NavigationPipeline,
-        cells: &wgpu::Buffer,
-        view: &wgpu::TextureView,
-        status: &RayStatus,
-    ) -> wgpu::BindGroup {
-        let mut entries = vec![wgpu::BindGroupEntry {
-            binding: 0,
-            resource: cells.as_entire_binding(),
-        }];
-        let grid = match pipeline {
-            NavigationPipeline::Fragment(p) => p.get_bind_group_layout(2),
-            NavigationPipeline::Compute(p) => {
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(view),
-                });
-                p.get_bind_group_layout(2)
-            }
-        };
-        entries.push(wgpu::BindGroupEntry {
-            binding: 2,
-            resource: status.flag.as_entire_binding(),
-        });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("navigation"),
-            layout: &grid,
-            entries: &entries,
-        })
+    fn index_bytes(&self) -> u64 {
+        self.cells.size() + self.projection.as_ref().map_or(0, projection::Pass::bytes)
     }
 }

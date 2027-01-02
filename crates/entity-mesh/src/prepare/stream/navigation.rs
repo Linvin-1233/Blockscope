@@ -94,7 +94,7 @@ impl PreparedSceneStream<'_> {
                             extra.offsets,
                             &SignAudit::default(),
                             &extra.templates,
-                            remaining[..n].iter().copied(),
+                            remaining[..n].iter().map(IndexedRecord::source),
                             |_, origin, quad, mode| {
                                 slice[at] = emit(
                                     order,
@@ -166,8 +166,8 @@ impl PreparedSceneStream<'_> {
 }
 
 impl Supplement {
-    fn placement(&self, scene: &Scene, record: Record) -> Option<([f64; 3], &[EntityQuad])> {
-        let Record::Entity(r, i) = record else {
+    fn placement(&self, scene: &Scene, record: IndexedRecord) -> Option<([f64; 3], &[EntityQuad])> {
+        let Record::Entity(r, i) = record.source() else {
             return None;
         };
         let item = scene.entity_instances.get(r)?.get(i)?;

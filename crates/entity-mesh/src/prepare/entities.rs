@@ -1,6 +1,7 @@
 use blockscope_nbt::{NbtTagType, NbtValue};
 use blockscope_scene::{Entity, Scene};
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 pub(crate) fn all(scene: &Scene) -> impl DoubleEndedIterator<Item = (&Entity, i32)> {
     scene.regions.iter().flat_map(|region| {
@@ -14,12 +15,62 @@ pub(crate) fn all(scene: &Scene) -> impl DoubleEndedIterator<Item = (&Entity, i3
 pub(super) fn distinct<'a>(
     records: impl Iterator<Item = (&'a Entity, i32)>,
 ) -> impl Iterator<Item = (&'a Entity, i32)> {
-    let mut seen = HashSet::new();
+    indexed(records, None)
+}
+
+// Reuse the material prepass's exact equivalence classes, not just the entity
+// id or material id: two poses can use the same texture. Slots refer to source
+// entities (the template index for compact scenes), never world placements.
+type Resolution = (
+    blockscope_entity::ResolvedEntity,
+    Option<Arc<blockscope_material::ResolvedEntityMaterial>>,
+);
+
+#[derive(Default)]
+pub(crate) struct Resolutions {
+    starts: Vec<usize>,
+    slots: Vec<u16>,
+    entries: Vec<OnceLock<Resolution>>,
+}
+
+impl Resolutions {
+    pub(super) fn new(scene: &Scene) -> Self {
+        let mut count = 0;
+        let starts = scene
+            .regions
+            .iter()
+            .map(|r| {
+                let start = count;
+                count += r.entities.len();
+                start
+            })
+            .collect();
+        Self {
+            starts,
+            slots: Vec::with_capacity(count),
+            entries: Vec::new(),
+        }
+    }
+
+    pub(crate) fn get(&self, region: usize, id: usize) -> Option<&OnceLock<Resolution>> {
+        let start = *self.starts.get(region)?;
+        self.entries.get(usize::from(self.slots[start + id]))
+    }
+}
+
+pub(super) fn indexed<'a>(
+    records: impl Iterator<Item = (&'a Entity, i32)>,
+    mut index: Option<&mut Resolutions>,
+) -> impl Iterator<Item = (&'a Entity, i32)> {
+    let mut seen = HashMap::new();
     let mut remaining = 1024 * 1024;
     let mut key = Vec::new();
     records.filter(move |&(entity, version)| {
         // This is a bounded accelerator, not an input limit. Large or diverse
         // records take the ordinary path in the supplied traversal order.
+        if let Some(index) = &mut index {
+            index.slots.push(u16::MAX);
+        }
         key.clear();
         key.push(Field::String(&entity.id));
         key.push(Field::Int(version));
@@ -36,13 +87,25 @@ pub(super) fn distinct<'a>(
                 return true;
             }
         }
-        if seen.contains(&key) {
+        if let Some(&slot) = seen.get(&key) {
+            if let Some(index) = &mut index {
+                *index.slots.last_mut().unwrap() = slot;
+            }
             return false;
         }
         let bytes = key.capacity() * size_of::<Field>();
         if bytes <= remaining {
             remaining -= bytes;
-            seen.insert(std::mem::take(&mut key));
+            // Keep the accelerator bounded even if every pose is different.
+            let mut slot = u16::MAX;
+            if let Some(index) = &mut index
+                && index.entries.len() < 256
+            {
+                slot = index.entries.len() as u16;
+                index.entries.push(OnceLock::new());
+                *index.slots.last_mut().unwrap() = slot;
+            }
+            seen.insert(std::mem::take(&mut key), slot);
         }
         true
     })
@@ -104,7 +167,7 @@ fn append<'a>(value: &'a NbtValue, key: &mut Vec<Field<'a>>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EntityContentOptions, EntityMeshLimits, prepare::prepare_resources};
+    use crate::{EntityMeshLimits, ScenePreparationOptions, prepare::prepare_resources};
     use blockscope_material::AssetSource;
     use blockscope_nbt::NbtCompound;
     use blockscope_scene::{BlockStateKey, PackedIndices, Region, SceneMetadata};
@@ -171,9 +234,12 @@ mod tests {
                     max_entities,
                     ..Default::default()
                 },
-                EntityContentOptions::default(),
-                u64::MAX,
-                1,
+                ScenePreparationOptions {
+                    max_texture_bytes: u64::MAX,
+                    threads: 1,
+                    ..Default::default()
+                },
+                None,
             )
         };
         assert_eq!(distinct(all(&scene)).count(), 3);

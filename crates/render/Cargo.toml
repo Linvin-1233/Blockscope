@@ -15,7 +15,15 @@ categories = ["games", "graphics", "rendering"]
 default = []
 # Offscreen wgpu rasterizer. Disabled by default so deployments that only need
 # the CPU path do not link GPU drivers.
-gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:objc2-metal"]
+gpu = [
+    "dep:wgpu",
+    "dep:pollster",
+    "dep:bytemuck",
+    "dep:objc2-metal",
+    "windows/Win32_Security_Cryptography",
+    "windows/Win32_System_Com",
+    "windows/Win32_UI_Shell",
+]
 # Cost-attribution diagnostics (`crates/render/src/visibility`). Disabled by
 # default so the crate's public API is unchanged unless a caller asks for it.
 diagnostics = []

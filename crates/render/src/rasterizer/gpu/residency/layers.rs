@@ -8,9 +8,130 @@ pub(super) enum Layers {
     Mixed,
     Rows,
     OpaqueRows,
+    Cubes,
+    Models,
+    Projected,
+    Sheets,
+    CachedSheets,
+    AffineSheets,
+    SpanField,
+    SolidClusters,
+    MixedClusters,
+    TiledClusters,
+    SplitSolids,
+    SplitTiles,
+    TiledSolids,
+}
+
+pub(super) const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
+
+// Shared replay windows have one column per lane. Keep host dispatch,
+// indirect replay and the WGSL workgroup size in sync.
+pub(super) fn group(mode: Layers) -> [u32; 2] {
+    if matches!(mode, Layers::Mixed | Layers::OpaqueDetails) && APPLE_SILICON {
+        [8, 16]
+    } else if matches!(mode, Layers::Mixed | Layers::Stacked) && !APPLE_SILICON {
+        [8, 4]
+    } else if mode == Layers::SpanField {
+        [2, 32]
+    } else if mode.sheets() || APPLE_SILICON {
+        [4, 16]
+    } else {
+        [8, 8]
+    }
 }
 
 impl Layers {
+    pub(super) fn predict(scene: &blockscope_scene::Scene, details: bool) -> Option<Self> {
+        if !details {
+            // Dimensions alone cannot distinguish cubes, masked models and
+            // general geometry. Don't compile a second shader on that guess.
+            (stacked(scene) && scene.bounds.size().iter().sum::<u64>() + 6 <= 1024)
+                .then_some(Self::SpanField)
+        } else if super::super::clusters::Clusters::candidate(scene) {
+            let glass =
+                scene.statistics.blocks.keys().any(|state| {
+                    state.name.ends_with("glass") || state.name.ends_with("glass_pane")
+                });
+            Some(if glass && scene.statistics.entities != 0 {
+                Self::TiledClusters
+            } else if glass {
+                Self::MixedClusters
+            } else {
+                Self::TiledSolids
+            })
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn affine(self) -> bool {
+        matches!(self, Self::AffineSheets | Self::SpanField)
+    }
+
+    pub(super) fn cached_sheets(self) -> bool {
+        self == Self::CachedSheets || self.affine()
+    }
+
+    pub(super) fn material_shader(self) -> &'static str {
+        match self {
+            Self::Models => include_str!("../shaders/drag_models.wgsl"),
+            _ if self.clips() => include_str!("../shaders/drag_clips.wgsl"),
+            _ if self.sheets() => concat!(
+                include_str!("../shaders/drag_sheets.wgsl"),
+                "\n",
+                include_str!("../shaders/drag_strips.wgsl"),
+                "\n",
+                include_str!("../shaders/drag_spans.wgsl")
+            ),
+            _ => "",
+        }
+    }
+
+    pub(super) fn sheets(self) -> bool {
+        self == Self::Sheets || self.cached_sheets()
+    }
+
+    pub(super) fn projected(self) -> bool {
+        self.sheets() || matches!(self, Self::Projected | Self::Models)
+    }
+
+    pub(super) fn replays(self) -> bool {
+        self.sheets() || self.clips() || self == Self::Projected
+    }
+
+    pub(super) fn split(self) -> bool {
+        matches!(
+            self,
+            Self::SplitSolids | Self::SplitTiles | Self::TiledSolids
+        )
+    }
+
+    pub(super) fn tiled(self) -> bool {
+        matches!(
+            self,
+            Self::TiledClusters | Self::SplitTiles | Self::TiledSolids
+        )
+    }
+
+    pub(super) fn solids(self) -> bool {
+        matches!(
+            self,
+            Self::SolidClusters | Self::SplitSolids | Self::TiledSolids
+        )
+    }
+
+    pub(super) fn clips(self) -> bool {
+        matches!(
+            self,
+            Self::MixedClusters | Self::TiledClusters | Self::SplitTiles
+        )
+    }
+
+    pub(super) fn clustered(self) -> bool {
+        self.clips() || self.solids()
+    }
+
     pub(super) fn blocks(sparse: bool, stacked: bool) -> Self {
         if sparse {
             Self::Standard
@@ -54,6 +175,19 @@ impl Layers {
             Self::Stacked => 6,
             Self::OpaqueDetails => 7 + usize::from(sparse),
             Self::Oversized => 9 + usize::from(sparse),
+            Self::Cubes => 11 + usize::from(sparse),
+            Self::Models => 13,
+            Self::Projected => 14,
+            Self::Sheets => 15,
+            Self::CachedSheets => 16,
+            Self::SolidClusters => 17,
+            Self::MixedClusters => 18,
+            Self::TiledClusters => 19,
+            Self::SplitSolids => 20,
+            Self::SplitTiles => 21,
+            Self::TiledSolids => 22,
+            Self::AffineSheets => 23,
+            Self::SpanField => 24,
         }
     }
 }

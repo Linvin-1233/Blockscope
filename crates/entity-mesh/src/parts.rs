@@ -30,6 +30,30 @@ pub struct PartsOutput {
 }
 
 pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
+    build_parts_cached(input, &mut PartLayers::default())
+}
+
+// A record visitor uses one immutable merged texture set. Avoid rescanning the
+// entire alpha plane for each box, including boxes of subsequent placements.
+#[derive(Default)]
+pub(crate) struct PartLayers([Option<(u16, RenderLayer)>; 8]);
+
+impl PartLayers {
+    fn get(&mut self, textures: &TextureSet, id: u16) -> RenderLayer {
+        let index = usize::from(id) % self.0.len();
+        let slot = &mut self.0[index];
+        if let Some((cached, layer)) = *slot
+            && cached == id
+        {
+            return layer;
+        }
+        let layer = textures.get(id).map_or(RenderLayer::Opaque, texture_layer);
+        *slot = Some((id, layer));
+        layer
+    }
+}
+
+pub(crate) fn build_parts_cached(input: &PartsInput<'_>, layers: &mut PartLayers) -> PartsOutput {
     let mut output = PartsOutput::default();
     for part in &input.family.parts {
         visit_part(
@@ -40,6 +64,7 @@ pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
             true,
             None,
             None,
+            layers,
             &mut output,
         );
     }
@@ -61,6 +86,7 @@ pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
                 true,
                 Some(overlay.texture),
                 overlay.layer,
+                layers,
                 &mut output,
             );
         }
@@ -106,6 +132,7 @@ fn visit_part(
     parent_visible: bool,
     texture_override: Option<usize>,
     layer_override: Option<RenderLayer>,
+    layers: &mut PartLayers,
     output: &mut PartsOutput,
 ) {
     // Hidden models still provide hand and equipment anchors, including descendants.
@@ -176,9 +203,14 @@ fn visit_part(
         {
             continue;
         }
-        let Some(surface) =
-            surface_for_box(input, model_box, texture_override, layer_override, output)
-        else {
+        let Some(surface) = surface_for_box(
+            input,
+            model_box,
+            texture_override,
+            layer_override,
+            layers,
+            output,
+        ) else {
             continue;
         };
         let texture_size = input
@@ -222,6 +254,7 @@ fn visit_part(
             part_visible,
             texture_override,
             layer_override,
+            layers,
             output,
         );
     }
@@ -236,6 +269,7 @@ fn surface_for_box(
     model_box: &ModelBox,
     texture_override: Option<usize>,
     layer_override: Option<RenderLayer>,
+    layers: &mut PartLayers,
     output: &mut PartsOutput,
 ) -> Option<BoxSurface> {
     let texture_index = texture_override.unwrap_or(model_box.texture);
@@ -263,13 +297,9 @@ fn surface_for_box(
     };
     let layer = input.textures.entity_texture_pass(texture).map_or_else(
         || {
-            layer_override.or(model_box.layer).unwrap_or_else(|| {
-                input
-                    .textures
-                    .get(texture)
-                    .map(texture_layer)
-                    .unwrap_or(RenderLayer::Opaque)
-            })
+            layer_override
+                .or(model_box.layer)
+                .unwrap_or_else(|| layers.get(input.textures, texture))
         },
         EntityTexturePass::layer,
     );
