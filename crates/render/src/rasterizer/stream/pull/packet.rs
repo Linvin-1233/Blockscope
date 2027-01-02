@@ -108,7 +108,7 @@ impl Packet {
         self.remaining = w * h;
         self.limit = f64::NEG_INFINITY;
         if let Some(index) = &g.entities {
-            index.candidates(g, self);
+            index.candidates(g, self, s);
         }
         let solid = !self.scratch.ids.is_empty();
 
