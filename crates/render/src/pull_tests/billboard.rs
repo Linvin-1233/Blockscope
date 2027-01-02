@@ -48,7 +48,7 @@ fn spawner_wraps_the_billboard_rotation() {
         ("horizontal", [80., 0.]),
     ] {
         let reference = render("fixed", fixed);
-        assert!(reference.chunks_exact(4).any(|p| p[3] == 128));
+        assert!(reference.as_chunks::<4>().0.iter().any(|p| p[3] == 128));
         assert_coverage(&render(mode, [80., 35.]), &reference);
     }
 }
@@ -92,7 +92,7 @@ fn viewer_shades_the_billboard_diagonal_once() {
         };
         session.render_frame_no_readback(&view).unwrap();
         let frame = session.readback_frame().unwrap();
-        for row in frame.rgba.chunks_exact(513 * 4) {
+        for row in frame.rgba.as_chunks::<{ 513 * 4 }>().0 {
             let alpha: Vec<_> = row.iter().skip(3).step_by(4).copied().collect();
             if let Some(first) = alpha.iter().position(|&a| a != 0) {
                 let last = alpha.iter().rposition(|&a| a != 0).unwrap();

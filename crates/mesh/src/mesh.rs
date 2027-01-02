@@ -92,8 +92,7 @@ pub enum QuadNormal {
     /// First of three vectors: fixed normal, page-local pivot and model normal.
     /// The corresponding float position pair holds fixed vertices and offsets.
     ModelBillboard(u32),
-    /// Displays share their fixed and model normals. The third vector stores
-    /// the angle retained by a constrained billboard instead.
+    /// As ModelBillboard, followed by the display and parent angles.
     DisplayBillboard(u32, DisplayScale),
     DisplayAxis([i8; 3], DisplayScale),
     DisplayFloat(u32, DisplayScale),
@@ -103,11 +102,17 @@ pub enum QuadNormal {
 /// pivot. Offsets and the normal are in camera coordinates (+Z toward the eye).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModelBillboard {
-    /// Stored pitch (vertical) or yaw (horizontal) in degrees; unused for center.
-    pub display_angle: Option<f32>,
     pub pivot: [f32; 3],
     pub offsets: [[f32; 3]; 4],
     pub normal: [f32; 3],
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DisplayOrientation {
+    /// Saved pitch (vertical) or yaw (horizontal) in degrees; unused for center.
+    pub angle: f32,
+    /// Rotation about X applied outside the camera-facing transform, in degrees.
+    pub parent_pitch: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -239,18 +244,10 @@ impl Quad {
         let p = u32::try_from(float_positions.len()).expect("float position index fits u32");
         let n = u32::try_from(float_normals.len()).expect("float normal index fits u32");
         float_positions.extend([vertices.map(|v| v.position), model.offsets]);
-        let normal = if let Some(angle) = model.display_angle {
-            // Match ordinary display packing, including the sign of zero in OBJ normals.
-            let normal = axis_normal(normal).map_or(normal, |axis| axis.map(f32::from));
-            float_normals.extend([normal, model.pivot, [angle, 0., 0.]]);
-            QuadNormal::DisplayBillboard(n, DisplayScale::None)
-        } else {
-            float_normals.extend([normal, model.pivot, model.normal]);
-            QuadNormal::ModelBillboard(n)
-        };
+        float_normals.extend([normal, model.pivot, model.normal]);
         Self {
             positions: QuadPositions::Float(p),
-            normal,
+            normal: QuadNormal::ModelBillboard(n),
             uvs: vertices.map(|v| v.uv),
             color,
             ao,
@@ -259,6 +256,37 @@ impl Quad {
             shade,
             billboard: BillboardMode::Center,
         }
+    }
+
+    /// Attach display angles when packing a model billboard into its page.
+    pub fn with_display_orientation(
+        mut self,
+        orientation: DisplayOrientation,
+        normals: &mut Vec<[f32; 3]>,
+    ) -> Self {
+        let QuadNormal::ModelBillboard(n) = self.normal else {
+            panic!("display orientation requires a model billboard");
+        };
+        assert_eq!(normals.len(), n as usize + 3);
+        // Match ordinary display packing, including signed zero in OBJ normals.
+        let normal = &mut normals[n as usize];
+        if let Some(axis) = axis_normal(*normal) {
+            *normal = axis.map(f32::from);
+        }
+        normals.push([orientation.angle, orientation.parent_pitch, 0.]);
+        self.normal = QuadNormal::DisplayBillboard(n, DisplayScale::None);
+        self
+    }
+
+    pub fn display_orientation(&self, page: &MeshPage) -> Option<DisplayOrientation> {
+        let QuadNormal::DisplayBillboard(n, _) = self.normal else {
+            return None;
+        };
+        let [angle, parent_pitch, _] = page.float_normals[n as usize + 3];
+        Some(DisplayOrientation {
+            angle,
+            parent_pitch,
+        })
     }
 
     /// Keep display sampling with the packed orientation, leaving ordinary
@@ -294,12 +322,10 @@ impl Quad {
         let QuadPositions::Float(p) = self.positions else {
             return None;
         };
-        let display = matches!(self.normal, QuadNormal::DisplayBillboard(..));
         Some(ModelBillboard {
-            display_angle: display.then(|| page.float_normals[n + 2][0]),
             pivot: page.float_normals[n + 1],
             offsets: page.float_positions[p as usize + 1],
-            normal: page.float_normals[if display { n } else { n + 2 }],
+            normal: page.float_normals[n + 2],
         })
     }
 

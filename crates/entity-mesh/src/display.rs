@@ -123,10 +123,13 @@ pub(crate) fn try_display_quads<E>(
         _ => FaceMode::DisplayBillboard {
             pivot: world,
             scale,
-            angle: match billboard {
-                BillboardMode::Vertical => entity.rotation[1],
-                BillboardMode::Horizontal => entity.rotation[0],
-                _ => 0.,
+            orientation: blockscope_mesh::DisplayOrientation {
+                parent_pitch: 0.,
+                angle: match billboard {
+                    BillboardMode::Vertical => entity.rotation[1],
+                    BillboardMode::Horizontal => entity.rotation[0],
+                    _ => 0.,
+                },
             },
         },
     };

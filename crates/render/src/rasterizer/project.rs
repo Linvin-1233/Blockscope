@@ -430,26 +430,32 @@ pub(crate) fn quad_world_positions(
     camera: &Camera,
 ) -> ([[f64; 3]; 4], [f32; 3]) {
     if let Some(model) = quad.model_billboard(page) {
-        let (right, up) = billboard_basis(
-            quad.billboard,
-            camera,
-            model.display_angle.unwrap_or_default(),
-        );
+        let display = quad.display_orientation(page);
+        let orientation = display.unwrap_or_default();
+        let (right, up) = billboard_basis(quad.billboard, camera, orientation.angle);
         let forward = if quad.billboard == BillboardMode::Center {
             camera.forward()
         } else {
             cross(up, right)
         };
+        let parent = (orientation.parent_pitch != 0.)
+            .then(|| f64::from(orientation.parent_pitch).to_radians().sin_cos());
         let rotate = |v: [f32; 3]| -> [f64; 3] {
             let [x, y, z] = v.map(f64::from);
-            std::array::from_fn(|a| right[a] * x + up[a] * y - forward[a] * z)
+            let rotated = std::array::from_fn(|a| right[a] * x + up[a] * y - forward[a] * z);
+            if let Some((sin, cos)) = parent {
+                let [x, y, z] = rotated;
+                [x, cos * y - sin * z, sin * y + cos * z]
+            } else {
+                rotated
+            }
         };
         let world = model.offsets.map(|offset| {
             let delta = rotate(offset);
             std::array::from_fn(|a| {
                 let pivot = f64::from(model.pivot[a]);
                 let origin = f64::from(page.origin[a]);
-                if model.display_angle.is_some() {
+                if display.is_some() {
                     // Match the page-local rounding of an equivalent fixed display.
                     origin + f64::from((pivot + delta[a]) as f32)
                 } else {

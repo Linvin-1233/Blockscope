@@ -261,7 +261,7 @@ pub(crate) enum FaceMode {
     Model(ModelBillboard),
     DisplayBillboard {
         pivot: [f64; 3],
-        angle: f32,
+        orientation: blockscope_mesh::DisplayOrientation,
         scale: DisplayScale,
     },
 }
@@ -271,28 +271,49 @@ impl FaceMode {
         match self {
             Self::DisplayBillboard {
                 pivot,
-                angle,
+                mut orientation,
                 scale,
-            } => Self::DisplayBillboard {
-                pivot: transform.apply_point(pivot),
-                angle,
-                scale,
-            },
+            } => {
+                // Containers apply a uniform scale and pitch, then translation.
+                let [_, y, z] = transform.apply_vector([0., 1., 0.]);
+                orientation.parent_pitch += z.atan2(y).to_degrees() as f32;
+                Self::DisplayBillboard {
+                    pivot: transform.apply_point(pivot),
+                    orientation,
+                    scale,
+                }
+            }
             other => other,
+        }
+    }
+
+    pub(crate) fn orientation(self) -> Option<blockscope_mesh::DisplayOrientation> {
+        match self {
+            Self::DisplayBillboard { orientation, .. } => Some(orientation),
+            _ => None,
         }
     }
 
     pub(crate) fn model(self, page: [i32; 3], quad: &EntityQuad) -> Option<ModelBillboard> {
         match self {
             Self::Model(model) => Some(model),
-            Self::DisplayBillboard { pivot, angle, .. } => Some(ModelBillboard {
-                display_angle: Some(angle),
-                pivot: std::array::from_fn(|a| (pivot[a] - f64::from(page[a])) as f32),
-                offsets: quad
-                    .positions
-                    .map(|p| std::array::from_fn(|a| (p[a] - pivot[a]) as f32)),
-                normal: quad.normal.map(|x| x as f32),
-            }),
+            Self::DisplayBillboard {
+                pivot, orientation, ..
+            } => {
+                // Keep the placed quad for exports. Camera-facing geometry
+                // needs the parent's scale, but its pitch comes after facing.
+                let inverse = (orientation.parent_pitch != 0.)
+                    .then(|| crate::Transform::rotation_x(-f64::from(orientation.parent_pitch)));
+                let local =
+                    |v: [f64; 3]| inverse.map_or(v, |t| t.apply_vector(v)).map(|x| x as f32);
+                Some(ModelBillboard {
+                    pivot: std::array::from_fn(|a| (pivot[a] - f64::from(page[a])) as f32),
+                    offsets: quad
+                        .positions
+                        .map(|p| local(std::array::from_fn(|a| p[a] - pivot[a]))),
+                    normal: local(quad.normal),
+                })
+            }
             Self::Fixed | Self::Display(_) => None,
         }
     }
@@ -406,6 +427,9 @@ impl PageBuilder {
                 &mut page.float_normals,
             )
         };
+        if let Some(orientation) = mode.orientation() {
+            packed = packed.with_display_orientation(orientation, &mut page.float_normals);
+        }
         if quad.billboard != BillboardMode::None {
             packed = packed.with_billboard(quad.billboard);
         }

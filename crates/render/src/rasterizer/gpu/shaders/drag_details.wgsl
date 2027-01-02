@@ -99,7 +99,15 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             var frame:mat3x3<f32>;
             if(mode!=0u){
                 frame=billboard_frame(mode,n.yz);
-                if(mode>=2u){n=triple(grid.words[q+15u]);}
+                let nested=(attr&0x20000000u)!=0u;
+                if(mode>=2u || nested){
+                    let addr=grid.words[q+15u];
+                    n=triple(addr);
+                    if(nested){
+                        let sc=bitcast<vec2<f32>>(pair(addr+3u));
+                        frame=mat3x3(vec3(1.,0.,0.),vec3(0.,sc.y,sc.x),vec3(0.,-sc.x,sc.y))*frame;
+                    }
+                }
                 n=frame*n;
             }
             if(dot(n,dir)>=0.){continue;}

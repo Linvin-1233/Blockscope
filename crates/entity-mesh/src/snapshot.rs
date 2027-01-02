@@ -628,7 +628,6 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                         offset.map(|v| v as f32)
                     });
                     let model = blockscope_mesh::ModelBillboard {
-                        display_angle: None,
                         pivot,
                         offsets,
                         normal: rotation.apply_vector(quad.normal).map(|v| v as f32),
