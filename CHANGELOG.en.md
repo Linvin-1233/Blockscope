@@ -28,6 +28,7 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Cherry trees keep their pink blossoms, and birch and spruce leaves use their own colors. Adjacent leaves now show through gaps in the outer foliage, filling out tree crowns.
 - Camera-facing block, item and text displays now rotate as whole models around their entity positions. Vertical mode keeps the saved pitch and horizontal mode keeps the saved yaw, as in Minecraft. This restores missing surfaces such as rails and removes stray lines across glass. Outlines, placement and shading can change.
 - A block entity with a missing or invalid position no longer stops the whole render. The CLI reports how many it skipped. Signs without a valid position appear blank.
 - `--force-limits` now carries the requested page budget into double-chest lookups. Local size errors retain their codes and explain when a trusted file can be retried with higher limits.

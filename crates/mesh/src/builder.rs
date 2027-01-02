@@ -794,5 +794,5 @@ fn should_cull(
         return false;
     }
 
-    neighbor.state_id == block.state_id
+    block.culls_same_state && neighbor.state_id == block.state_id
 }

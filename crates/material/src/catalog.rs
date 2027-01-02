@@ -755,7 +755,8 @@ fn fallback_tint(state: &BlockStateKey, face: FaceDirection) -> Rgba {
         || path == "flowing_water"
         || path == "bubble_column"
         || path == "redstone_wire"
-        || path.contains("leaves")
+        || state.is_leaves()
+        || path == "vine"
     {
         return tint_for(state, Some(0));
     }

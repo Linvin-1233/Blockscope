@@ -22,12 +22,15 @@ Each page covers 16 × 16 × 16 cells. On each axis, the page key is `floor(coor
 For an ordinary model, each face checks the neighbor in its `cullface` direction. A face without `cullface` stays. It also stays if the neighbor is missing or air. Either of the following removes the face:
 
 1. The neighbor is a full cube and its block layer is `opaque`.
-2. The neighbor has the same canonical state, including the name and all properties. Region-local palette IDs do not determine equality.
+2. For blocks other than leaves, the neighbor has the same canonical state, including the name and all properties. Region-local palette IDs do not determine equality.
+
+As in Minecraft's Fancy graphics mode, adjacent leaves keep both faces at their shared boundary, even across pages. Only an opaque full cube hides a leaf face. This lets deeper leaves show through gaps in the texture.
 
 | Adjacent full blocks | Interface that survives | Default quad count |
 | --- | --- | --- |
 | Stone and stone | Neither face; both are occluded | 10 |
 | Glass and glass in the same state | Neither face; the states match | 10 |
+| Leaves in the same state | Both faces | 12 |
 | Stone and glass | The stone face toward the glass | 11: 6 opaque and 5 translucent |
 | Translucent glass in different states | Both faces | 12 |
 
@@ -43,7 +46,7 @@ When the model enables ambient occlusion (AO), a face with `cullface` samples on
 
 `BlockCatalog` resolves a canonical state to a model, color, layer, and `known` flag. Without a pack, `ColorBlockCatalog` uses original approximate colors from `crates/mesh/data/color-palette.json`. It checks exact entries before matching families such as dyes, wood, ores, plants, and base materials. For instance, `quartz_pillar` and `chiseled_quartz_block` can inherit the color of a quartz block.
 
-An unrecognized color falls back to opaque magenta with `known = false` and contributes to `unknownBlocks`. A state with no dedicated shape gets a full cube. Air, `barrier`, `light`, and `structure_void` get empty, non-occluding models. Stone is typically `opaque`; leaves, rails, and plain glass panes are `cutout`; water, glass, stained glass panes, ice, slime blocks, and honey blocks are `translucent`.
+An unrecognized color falls back to magenta with `known = false` and contributes to `unknownBlocks`. Its layer is `opaque` except for leaves, which remain `cutout`. A state with no dedicated shape gets a full cube. Air, `barrier`, `light`, and `structure_void` get empty, non-occluding models. Stone is typically `opaque`; leaves, rails, and plain glass panes are `cutout`; water, glass, stained glass panes, ice, slime blocks, and honey blocks are `translucent`.
 
 With a client JAR or resource pack, a resolved ordinary block model takes precedence. If it is missing, the builder can use a dedicated model such as a chest or sign, or a built-in shape. Ordinary fallback shapes can use `particle`, a per-face texture choice, or the built-in color. Faces can specify their own layer, UVs, tint, and shade flag. `unknownBlocks` counts the `known` flag, not missing textures. See [Resource-Pack Materials](/textures).
 

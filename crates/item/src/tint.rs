@@ -3,7 +3,6 @@ use blockscope_mesh::Rgba;
 
 const WHITE: Rgba = Rgba::WHITE;
 const GRASS: Rgba = Rgba::rgb(0x91, 0xBD, 0x59);
-const FOLIAGE: Rgba = Rgba::rgb(0x77, 0xAB, 0x2F);
 const LEATHER: Rgba = Rgba::rgb(0xA0, 0x65, 0x40);
 const POTION: Rgba = Rgba::rgb(0x38, 0x5D, 0xC6);
 const FIREWORK: Rgba = Rgba::rgb(0x8A, 0x8A, 0x8A);
@@ -40,8 +39,8 @@ pub fn legacy_tint(stack: &ItemStack, index: Option<i32>) -> Rgba {
     if path == "filled_map" {
         return if index == 0 { MAP } else { WHITE };
     }
-    if path.contains("leaves") || path == "vine" {
-        return if index == 0 { FOLIAGE } else { WHITE };
+    if let Some(color) = blockscope_material::foliage_tint(path) {
+        return if index == 0 { color } else { WHITE };
     }
     if path.contains("grass") || path.contains("fern") {
         return if index == 0 { GRASS } else { WHITE };

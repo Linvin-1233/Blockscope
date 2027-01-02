@@ -50,6 +50,7 @@ struct Model<'a> {
     faces: Vec<Face<'a>>,
     masks: bins::Key,
     solid: bool,
+    culls_same_state: bool,
     radius: Point,
 }
 struct Footprint {
@@ -348,6 +349,7 @@ impl StreamingRenderer<'_> {
                 faces: vec![],
                 masks: bins::Key::default(),
                 solid: !s.is_air() && b.occludes(),
+                culls_same_state: s.culls_same_state(),
                 radius: [0.5; 3],
             };
             if fixed {

@@ -34,6 +34,7 @@ pub use model::{
 };
 pub use source::{AssetSource, asset_path};
 pub use texture::{EntityTexturePass, PortalEffect, Texture, TextureFilter, TextureSet};
+pub use tint::foliage_tint;
 
 pub use blockscope_mesh::{BlockEntityGeometry, BlockEntityTexture, block_entity_geometry};
 

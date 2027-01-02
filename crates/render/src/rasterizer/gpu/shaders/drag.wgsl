@@ -202,7 +202,9 @@ fn intersect(model:u32,pos:vec3<f32>,dir:vec3<f32>,cell:vec3<i32>,interval:vec2<
         if (cull != 0u) {
             let f = cull-1u;
             let neighbor = voxel(cell+axis(f)*select(-1,1,(f&1u)!=0u));
-            if ((neighbor >> 31u) != 0u || (neighbor != 0u && model_address(unpack_cell(neighbor)&0xffffffu) == model)) {continue;}
+            if ((neighbor >> 31u) != 0u) {continue;}
+            if (neighbor != 0u && model_address(unpack_cell(neighbor)&0xffffffu) == model
+                && (grid.words[model+2u] & 0x80000000u) == 0u) {continue;}
         }
         let layer = (attributes >> 16u)&3u;
         if (layer != 0u) {
@@ -392,7 +394,7 @@ fn fluid_sample(model:u32, face:u32, h:vec4<f32>, at:vec3<f32>, dir:vec3<f32>) -
         color *= navigation_sample(rects[id],uv);
     }
     let shade = bitcast<f32>(grid.words[material+3u]);
-    let key=select(-1e30,fluid_key(face,h,at,dir),attributes>>16u==2u);
+    let key=select(-1e30,fluid_key(face,h,at,dir),((attributes>>16u)&3u)==2u);
     return Liquid(vec4(color.rgb * color.a * shade, color.a),key);
 }
 

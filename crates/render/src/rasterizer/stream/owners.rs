@@ -576,14 +576,13 @@ fn trace(
         };
         let edge = t[a];
         let id = cells[i];
-        // A boundary face survives should_cull only across a non-occluding
-        // neighbor of a different state. Equal states share the same model code.
+        // Only opaque witnesses stop the walk. Matching codes conservatively
+        // keep walking; cutout leaves never supply an opaque witness.
         let exposed = (!blocked && previous != Some(id)).then_some(entry);
         if witnesses.covers(id, o, d, p, [near, edge], exposed) {
             break;
         }
-        // A full cube may have no entry face. Even cutout leaves can cause
-        // should_cull to omit the neighboring cube's face behind a hole.
+        // An occluding neighbor can remove the cube's entry face.
         let flag = witnesses.flags(id);
         if flag & SOLID != 0 && !blocked && edge - near > 0.002 {
             let at = |j: usize| o[j] + d[j] * near - f64::from(p[j]);

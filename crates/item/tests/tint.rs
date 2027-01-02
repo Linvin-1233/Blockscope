@@ -95,6 +95,14 @@ fn legacy_firework_star_tints_layer_one_only() {
 }
 
 #[test]
+fn legacy_leaf_items_follow_block_colors() {
+    let cherry = stack("minecraft:cherry_leaves", NbtCompound::default());
+    let birch = stack("minecraft:birch_leaves", NbtCompound::default());
+    assert_eq!(legacy_tint(&cherry, Some(0)), Rgba::WHITE);
+    assert_eq!(legacy_tint(&birch, Some(0)), Rgba::rgb(0x80, 0xA7, 0x55));
+}
+
+#[test]
 fn grass_and_map_rules_are_stable() {
     let grass = stack("minecraft:grass_block", NbtCompound::default());
     assert_eq!(legacy_tint(&grass, Some(0)), Rgba::rgb(0x91, 0xBD, 0x59));
