@@ -4,8 +4,11 @@
 - [x] Compare lazy built-in models with the fully validated JSON catalog.
   Only 19 of 60 schematics selected model families. Loading the selected
   files on demand saved 8.09% in the 12-scene trial.
-- [ ] Measure stills, repeated requests, memory and output compatibility.
-- [ ] Run the workspace check and build the wasm32 worker.
+- [x] Compare with #75: all 120 medians improved and 998 PNGs matched.
+  Against the previous optimizations, large input time and peak RSS fell
+  0.78% and 2.10%. Warm native Worker requests varied by case; the largest
+  confirmed increase was 0.079 ms. Discard the larger jar buffer (+0.16%).
+- [x] Run the workspace check and build the wasm32 worker.
 
 ## Small CPU stills
 
