@@ -407,7 +407,7 @@ impl DetailSnapshot {
                     surfaces::emit(&mut output, state, layers);
                 }
                 let v = version(scene, region);
-                let mut submit = |mut q: EntityQuad, mode| {
+                let mut submit = |mut q: EntityQuad, mode: FaceMode| {
                     if q.texture != NO_TEXTURE {
                         q.texture = *self
                             .remap
@@ -415,7 +415,7 @@ impl DetailSnapshot {
                             .ok_or_else(|| EntityMeshError::texture("unprepared detail texture"))?;
                     }
                     q.transform(placement);
-                    emit(origin, &q, mode)
+                    emit(origin, &q, mode.transformed(placement))
                 };
                 displays::append(
                     &mut output,
@@ -562,7 +562,7 @@ pub(crate) fn prepare_details(
             let before = summary.statistics.quads;
             summary.statistics.block_entities += 1;
             let mut submit =
-                |record: DetailRecord, mut q: EntityQuad, textures: &TextureSet, mode| {
+                |record: DetailRecord, mut q: EntityQuad, textures: &TextureSet, mode: FaceMode| {
                     if !visible {
                         return Ok(());
                     }
@@ -572,6 +572,8 @@ pub(crate) fn prepare_details(
                         )
                     })?;
                     q.transform(placement);
+                    let mode = mode.transformed(placement);
+                    crate::snapshot::grow_billboard_bounds(&mut summary.bounds, mode, &q);
                     let origin = page_origin(match record {
                         DetailRecord::Marker(..) => q.positions[0],
                         DetailRecord::Block(..) => world,

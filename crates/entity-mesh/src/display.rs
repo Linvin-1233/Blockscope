@@ -1,5 +1,6 @@
 use crate::Transform;
 use crate::block::{block_state_from_nbt, visit_state_quads};
+use crate::mesh::FaceMode;
 use crate::quad::EntityQuad;
 use crate::text::{color_from_argb, try_component_quads};
 use blockscope_entity::{DisplayKind, DisplayVariant, NbtPath};
@@ -67,7 +68,7 @@ pub(crate) fn try_display_quads<E>(
     data_version: i32,
     world: [f64; 3],
     scale: Option<[f32; 3]>,
-    mut emit: impl FnMut(EntityQuad, blockscope_mesh::DisplayScale) -> Result<(), E>,
+    mut emit: impl FnMut(EntityQuad, FaceMode) -> Result<(), E>,
 ) -> Result<DisplayOutput, E> {
     let mut output = DisplayOutput::default();
     let (transformation, valid) = transformation(variant.transform.as_ref(), entity, scale);
@@ -115,7 +116,24 @@ pub(crate) fn try_display_quads<E>(
             .unwrap_or(3) as u8;
         DisplayScale::Reduced { shift, thin_axis }
     };
-    let mut emit = |quad| emit(quad, scale);
+    // DisplayRenderer applies pitch, then yaw, around the entity position.
+    // Leave the export pose intact and resolve camera angles at projection.
+    let mode = match billboard {
+        BillboardMode::None => FaceMode::Display(scale),
+        _ => FaceMode::DisplayBillboard {
+            pivot: world,
+            scale,
+            orientation: blockscope_mesh::DisplayOrientation {
+                parent_pitch: 0.,
+                angle: match billboard {
+                    BillboardMode::Vertical => entity.rotation[1],
+                    BillboardMode::Horizontal => entity.rotation[0],
+                    _ => 0.,
+                },
+            },
+        },
+    };
+    let mut emit_display = |quad| emit(quad, mode);
     match variant.display_kind {
         DisplayKind::Item => {
             let Some(value) = variant.source.get(&entity.data) else {
@@ -148,7 +166,7 @@ pub(crate) fn try_display_quads<E>(
                 quad.texture = quad.texture.checked_add(item_offset).unwrap_or(NO_TEXTURE);
                 quad.transform(transform);
                 quad.billboard = billboard;
-                emit(quad)?;
+                emit_display(quad)?;
             }
         }
         DisplayKind::Block => {
@@ -166,7 +184,7 @@ pub(crate) fn try_display_quads<E>(
             output.missing_block =
                 !visit_state_quads(&state, materials, transform, false, |mut quad| {
                     quad.billboard = billboard;
-                    emit(quad)
+                    emit_display(quad)
                 })?;
         }
         DisplayKind::Text => {
@@ -190,7 +208,7 @@ pub(crate) fn try_display_quads<E>(
                 transform,
                 text_offset,
                 billboard,
-                emit,
+                emit_display,
             )?;
         }
     }

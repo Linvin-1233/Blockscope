@@ -24,9 +24,29 @@ impl PreparedSceneStream<'_> {
     pub fn map_uninstanced<T: Send>(
         &self,
         workers: &blockscope_parallel::Workers,
+        output: &mut [T],
+        orders: &mut [u32],
+        emit: impl Fn(usize, [i32; 3], &EntityQuad, Option<blockscope_mesh::ModelBillboard>) -> T + Sync,
+    ) -> Result<(), EntityMeshError> {
+        self.map_uninstanced_oriented(workers, output, orders, |i, page, quad, model, _| {
+            emit(i, page, quad, model)
+        })
+    }
+
+    /// Like `map_uninstanced`, with the retained display angles for projection.
+    pub fn map_uninstanced_oriented<T: Send>(
+        &self,
+        workers: &blockscope_parallel::Workers,
         mut output: &mut [T],
         mut orders: &mut [u32],
-        emit: impl Fn(usize, [i32; 3], &EntityQuad, Option<blockscope_mesh::ModelBillboard>) -> T + Sync,
+        emit: impl Fn(
+            usize,
+            [i32; 3],
+            &EntityQuad,
+            Option<blockscope_mesh::ModelBillboard>,
+            Option<blockscope_mesh::DisplayOrientation>,
+        ) -> T
+        + Sync,
     ) -> Result<(), EntityMeshError> {
         let Some(extra) = &self.supplement else {
             return Ok(());
@@ -55,10 +75,6 @@ impl PreparedSceneStream<'_> {
             entities.push((first, records.as_slice(), slice, order_slice));
             first += count;
         }
-        let model = |mode| match mode {
-            FaceMode::Model(model) => Some(model),
-            _ => None,
-        };
         let batches = workers.map(entities.chunks_mut(16).collect(), |_, chunk| {
             for (first, records, slice, order_slice) in chunk {
                 let mut slots = order_slice.iter_mut();
@@ -80,7 +96,13 @@ impl PreparedSceneStream<'_> {
                             &extra.templates,
                             remaining[..n].iter().copied(),
                             |_, origin, quad, mode| {
-                                slice[at] = emit(order, origin, quad, model(mode));
+                                slice[at] = emit(
+                                    order,
+                                    origin,
+                                    quad,
+                                    mode.model(origin, quad),
+                                    mode.orientation(),
+                                );
                                 at += 1;
                                 order += 1;
                                 Ok(())
@@ -119,7 +141,13 @@ impl PreparedSceneStream<'_> {
                     extra.resources.text.as_ref(),
                     chunk.iter().copied(),
                     |origin, quad, mode| {
-                        slice[at] = emit(first + at, origin, quad, model(mode));
+                        slice[at] = emit(
+                            first + at,
+                            origin,
+                            quad,
+                            mode.model(origin, quad),
+                            mode.orientation(),
+                        );
                         at += 1;
                         Ok::<_, EntityMeshError>(())
                     },

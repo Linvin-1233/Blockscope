@@ -85,8 +85,8 @@ impl Template {
             version,
             offset.map(|v| -v),
             scale_override,
-            |quad, scale| {
-                mode = FaceMode::Display(scale);
+            |quad, face| {
+                mode = face;
                 if quads.len() >= remaining || quad.billboard != BillboardMode::None {
                     return Err(());
                 }

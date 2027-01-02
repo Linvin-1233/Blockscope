@@ -92,6 +92,8 @@ pub enum QuadNormal {
     /// First of three vectors: fixed normal, page-local pivot and model normal.
     /// The corresponding float position pair holds fixed vertices and offsets.
     ModelBillboard(u32),
+    /// As ModelBillboard, followed by the display and parent angles.
+    DisplayBillboard(u32, DisplayScale),
     DisplayAxis([i8; 3], DisplayScale),
     DisplayFloat(u32, DisplayScale),
 }
@@ -103,6 +105,14 @@ pub struct ModelBillboard {
     pub pivot: [f32; 3],
     pub offsets: [[f32; 3]; 4],
     pub normal: [f32; 3],
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DisplayOrientation {
+    /// Saved pitch (vertical) or yaw (horizontal) in degrees; unused for center.
+    pub angle: f32,
+    /// Rotation about X applied outside the camera-facing transform, in degrees.
+    pub parent_pitch: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -248,6 +258,37 @@ impl Quad {
         }
     }
 
+    /// Attach display angles when packing a model billboard into its page.
+    pub fn with_display_orientation(
+        mut self,
+        orientation: DisplayOrientation,
+        normals: &mut Vec<[f32; 3]>,
+    ) -> Self {
+        let QuadNormal::ModelBillboard(n) = self.normal else {
+            panic!("display orientation requires a model billboard");
+        };
+        assert_eq!(normals.len(), n as usize + 3);
+        // Match ordinary display packing, including signed zero in OBJ normals.
+        let normal = &mut normals[n as usize];
+        if let Some(axis) = axis_normal(*normal) {
+            *normal = axis.map(f32::from);
+        }
+        normals.push([orientation.angle, orientation.parent_pitch, 0.]);
+        self.normal = QuadNormal::DisplayBillboard(n, DisplayScale::None);
+        self
+    }
+
+    pub fn display_orientation(&self, page: &MeshPage) -> Option<DisplayOrientation> {
+        let QuadNormal::DisplayBillboard(n, _) = self.normal else {
+            return None;
+        };
+        let [angle, parent_pitch, _] = page.float_normals[n as usize + 3];
+        Some(DisplayOrientation {
+            angle,
+            parent_pitch,
+        })
+    }
+
     /// Keep display sampling with the packed orientation, leaving ordinary
     /// block faces and the public quad fields unchanged.
     pub fn with_display_scale(mut self, scale: DisplayScale) -> Self {
@@ -258,6 +299,7 @@ impl Quad {
             QuadNormal::Float(n) | QuadNormal::DisplayFloat(n, _) => {
                 QuadNormal::DisplayFloat(n, scale)
             }
+            QuadNormal::DisplayBillboard(n, _) => QuadNormal::DisplayBillboard(n, scale),
             model => model,
         };
         self
@@ -265,21 +307,25 @@ impl Quad {
 
     pub fn display_scale(&self) -> DisplayScale {
         match self.normal {
-            QuadNormal::DisplayAxis(_, scale) | QuadNormal::DisplayFloat(_, scale) => scale,
+            QuadNormal::DisplayAxis(_, scale)
+            | QuadNormal::DisplayFloat(_, scale)
+            | QuadNormal::DisplayBillboard(_, scale) => scale,
             _ => DisplayScale::None,
         }
     }
 
     pub fn model_billboard(&self, page: &MeshPage) -> Option<ModelBillboard> {
-        let (QuadNormal::ModelBillboard(n), QuadPositions::Float(p)) =
-            (&self.normal, &self.positions)
-        else {
+        let n = match self.normal {
+            QuadNormal::ModelBillboard(n) | QuadNormal::DisplayBillboard(n, _) => n as usize,
+            _ => return None,
+        };
+        let QuadPositions::Float(p) = self.positions else {
             return None;
         };
         Some(ModelBillboard {
-            pivot: page.float_normals[*n as usize + 1],
-            offsets: page.float_positions[*p as usize + 1],
-            normal: page.float_normals[*n as usize + 2],
+            pivot: page.float_normals[n + 1],
+            offsets: page.float_positions[p as usize + 1],
+            normal: page.float_normals[n + 2],
         })
     }
 
@@ -319,7 +365,8 @@ impl Quad {
             QuadNormal::Axis(axis) | QuadNormal::DisplayAxis(axis, _) => axis.map(f32::from),
             QuadNormal::Float(index)
             | QuadNormal::DisplayFloat(index, _)
-            | QuadNormal::ModelBillboard(index) => float_normals[index as usize],
+            | QuadNormal::ModelBillboard(index)
+            | QuadNormal::DisplayBillboard(index, _) => float_normals[index as usize],
         }
     }
 

@@ -1,5 +1,26 @@
 use blockscope_scene::Bounds;
 
+pub(crate) fn grow_billboard_bounds(
+    bounds: &mut Bounds,
+    mode: super::FaceMode,
+    quad: &super::EntityQuad,
+) {
+    let super::FaceMode::DisplayBillboard { pivot, .. } = mode else {
+        return;
+    };
+    // A corner can sweep past the fixed pose as the camera turns.
+    let radius = quad
+        .positions
+        .iter()
+        .map(|p| (0..3).map(|a| (p[a] - pivot[a]).powi(2)).sum::<f64>())
+        .fold(0., f64::max)
+        .sqrt();
+    grow_bounds(
+        bounds,
+        &[pivot.map(|x| x - radius), pivot.map(|x| x + radius)],
+    );
+}
+
 pub(super) fn grow_bounds<const N: usize>(bounds: &mut Bounds, positions: &[[f64; 3]; N]) {
     for axis in 0..3 {
         let min = &mut bounds.min[axis];

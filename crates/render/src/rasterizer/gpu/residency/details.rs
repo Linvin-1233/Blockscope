@@ -48,7 +48,7 @@ fn overlapping_sheets_are_partitioned_by_depth_from_either_end() {
         .map(|i| {
             let x = (i % 31) as f32;
             let z = i as f32 / 4096.;
-            let mut words = [0; 26];
+            let mut words = [0; 27];
             words[24] = u32::from_le_bytes([3; 4]);
             words[25] = i;
             Face {
@@ -102,7 +102,7 @@ fn emit_tree<const N: usize>(
     let mut hi = [f32::NEG_INFINITY; 3];
     let mut spans = [0.; 3];
     let direction = |f: &Face<N>| {
-        if N != 26 {
+        if N != 27 {
             return 6;
         }
         if f.words[23] & (1 << 21) == 0 {
@@ -258,18 +258,18 @@ pub(super) fn append(
         Face {
             lo: [0.; 3],
             hi: [0.; 3],
-            words: [0; 26]
+            words: [0; 27]
         };
         expanded as usize
     ];
     let mut orders = vec![0; placements];
     let special = std::sync::atomic::AtomicBool::new(false);
     source
-        .map_uninstanced(
+        .map_uninstanced_oriented(
             &workers,
             &mut arena,
             &mut orders,
-            |order, page, q, model| {
+            |order, page, q, model, orientation| {
                 if source.textures.entity_texture_pass(q.texture).is_some() {
                     special.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -280,17 +280,16 @@ pub(super) fn append(
                 let mut base = super::super::super::instance::page_offset(page, origin);
                 let mut mode = 0;
                 if model.is_some() || q.billboard != BillboardMode::None {
+                    mode = match q.billboard {
+                        BillboardMode::Vertical => 2,
+                        BillboardMode::Horizontal => 3,
+                        _ => 1,
+                    };
                     let pivot = if let Some(model) = model {
-                        mode = 1;
                         normal = model.normal;
                         p = model.offsets;
                         model.pivot
                     } else {
-                        mode = match q.billboard {
-                            BillboardMode::Vertical => 2,
-                            BillboardMode::Horizontal => 3,
-                            _ => 1,
-                        };
                         let center = std::array::from_fn::<_, 3, _>(|i| {
                             p.iter().map(|v| v[i]).sum::<f32>() * 0.25
                         });
@@ -319,7 +318,7 @@ pub(super) fn append(
                         hi[a] = hi[a].max(base[a] + if mode == 0 { v[a] } else { r });
                     }
                 }
-                let mut words = [0; 26];
+                let mut words = [0; 27];
                 words[..3].copy_from_slice(&base.map(f32::to_bits));
                 for (i, v) in p.iter().enumerate() {
                     words[3 + i * 3..6 + i * 3].copy_from_slice(&v.map(f32::to_bits));
@@ -334,7 +333,11 @@ pub(super) fn append(
                     | (q.layer.index() as u32) << 16
                     | mode << 18
                     | u32::from(lit && q.shade) << 20;
-                words[24] = u32::from_le_bytes([3; 4]);
+                // Carry the angles until the parallel batches join.
+                if let Some(orientation) = orientation {
+                    words[24] = orientation.angle.to_bits();
+                    words[26] = orientation.parent_pitch.to_bits();
+                }
                 if mode == 0 && q.layer == RenderLayer::Translucent {
                     words[23] |= rectangle(p, normal);
                 }
@@ -364,7 +367,30 @@ pub(super) fn append(
     let mut bins = HashMap::new();
     let mut counts = Vec::<usize>::new();
     let mut last = None;
+    let mut extra_words = 0;
     arena.retain_mut(|face| {
+        // Keep the common leaf stride. Constrained displays use the normal
+        // slot for a pointer to the normal and the stored angle's sin/cos.
+        let pitch = f32::from_bits(face.words[26]);
+        if (face.words[23] >> 18) & 3 >= 2 || pitch != 0. {
+            let angle = f64::from(f32::from_bits(face.words[24])).to_radians();
+            let (sin, cos) = angle.sin_cos();
+            let offset = data.len() as u32 - 8;
+            data.extend_from_slice(&face.words[15..18]);
+            extra_words += 3;
+            if pitch != 0. {
+                let (s, c) = f64::from(pitch).to_radians().sin_cos();
+                data.extend([(s as f32).to_bits(), (c as f32).to_bits()]);
+                extra_words += 2;
+                face.words[23] |= 1 << 29;
+            }
+            face.words[15..18].copy_from_slice(&[
+                offset,
+                (sin as f32).to_bits(),
+                (cos as f32).to_bits(),
+            ]);
+        }
+        face.words[24] = 0x03030303;
         if (face.words[23] >> 16) & 3 == RenderLayer::Translucent.index() as u32 {
             glass.push(face.clone());
             return false;
@@ -386,6 +412,11 @@ pub(super) fn append(
         face.words[24] = id as u32;
         true
     });
+    if (words_needed + extra_words) * 4 > budget {
+        return Err(RenderError::unavailable(
+            "supplemental BVH exceeds navigation buffer budget",
+        ));
+    }
     let mut at = 0;
     let mut offsets: Vec<_> = counts
         .iter()
@@ -469,7 +500,7 @@ fn instances(
     options: &RenderOptions,
     budget: u64,
     roots: &mut Vec<Face<6>>,
-    glass: &mut Vec<Face<26>>,
+    glass: &mut Vec<Face<27>>,
 ) -> Result<(u64, usize), RenderError> {
     let mut expanded = source.report.entities.quads;
     let mut models = HashMap::new();
@@ -547,7 +578,7 @@ fn instances(
                         words: placement,
                     });
                 } else {
-                    let mut words = [0; 26];
+                    let mut words = [0; 27];
                     words[..6].copy_from_slice(&placement);
                     words[24] = u32::MAX;
                     glass.push(Face { lo, hi, words });
