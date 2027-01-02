@@ -44,6 +44,22 @@ docker run --rm --cpus=1 --memory=1g blockscope capacity --json
 
 The default mesh cap is the lower of `suggestedMaxQuads` and five million. The cache budget guides eviction; a single large entry may remain. The supervisor samples process memory and cannot replace an OS memory limit. Keep [input and output limits](/user/limits) for uploads rather than copying `--force-limits` from benchmarks.
 
+### Choosing a CPU pool for consecutive PNGs
+
+For the lowest latency with one request at a time, start with `serve --threads 0`.
+For concurrent uploads, try `supervise --workers 4 --threads 6` on a Ryzen 9
+9900X (12 cores, 24 hardware threads). Each worker keeps its configured CPU
+pool available between jobs. A different `threads` value on a PNG request
+can create a temporary pool.
+
+With a 1.20.1 client jar and 2× sampling, four `serve` processes with six
+threads each finished 600 requests at 133 images/s at 1024² and 37 images/s
+at 3840×2160. Six processes with four threads reached 148 and 38 images/s,
+but median latency rose from 20 to 28 ms and from 88 to 132 ms respectively.
+These runs cycled through 60 schematics and excluded supervisor queue time.
+Measure your own mix, including large inputs: a few slow jobs can leave
+other workers idle near the end of a batch.
+
 ## Rendering and encoding devices
 
 `--backend` draws frames; `--encoder` compresses video. A CPU render can use hardware encoding. Put ffmpeg 4.4 or newer on `PATH` or pass `--ffmpeg` when starting `animate`, `serve`, or `supervise`. Neither the release packages nor the default image include ffmpeg.
