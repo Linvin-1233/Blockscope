@@ -1,3 +1,24 @@
+## Repeated DEFLATE runs
+
+- [x] Isolate standalone parser layout sensitivity and precompute CRC powers.
+  First 2 MiB parse overhead fell from 0.419 ms to 0.007 ms on the 9900X.
+- [x] Check both binaries, repeated members, fallbacks, wasm32 and differential inputs.
+  Peak observed stress ratio: 1.085 with seven-byte buffers. Changing link order
+  reversed the 000001 difference in both binaries.
+
+- [x] Check bounded replay, refill errors, checksums and ASCII skips with
+  differential inputs and 20 minutes of mutations.
+- [x] Compare 4K outputs and paired timings against the parser baseline and A/A.
+- [x] Isolate replay, skipped string and code layout costs on 帝国级歼星舰.
+  Short ASCII skips brought parse time from 742.5 to 696.5 ms vs main.
+- [x] Repeat 15 A/B and A/A pairs on ten inputs, the differential sweep and
+  the workspace gate. S1 Heavy and Palace rose by 0.51% and 0.48% respectively.
+
+- [x] Measure match distances, copy and checksum costs, and NBT consumption on
+  books, HopperDisk and the Palace. Compare two prototypes on the 9900X.
+- [x] Check short periods, noise and ordinary inputs. Keep the existing reader:
+  the experimental decoder exceeded the slowdown limits on 000001 and Prism.
+
 ## Independent model and neighborhood surfaces
 
 - [x] Measure the cost of removing region wall submission: 3.047 s at 4K 2×.

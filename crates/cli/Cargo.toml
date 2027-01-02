@@ -52,7 +52,7 @@ anstyle.workspace = true
 clap.workspace = true
 console.workspace = true
 indicatif.workspace = true
-blockscope-core = { path = "../litematic", version = "0.6.1" }
+blockscope-core = { path = "../litematic", version = "0.6.1", features = ["repeat-inflate"] }
 blockscope-entity = { path = "../entity", version = "0.6.1" }
 blockscope-entity-mesh = { path = "../entity-mesh", version = "0.6.1" }
 blockscope-item = { path = "../item", version = "0.6.1" }
