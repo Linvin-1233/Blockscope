@@ -5,6 +5,25 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 
 #[test]
+fn hanging_chain_uses_the_same_texels_from_both_sides() {
+    let mut state = BlockStateKey::simple("minecraft:oak_hanging_sign");
+    state.properties.insert("attached".into(), "true".into());
+    let model = blockscope_mesh::SignGeometry::from_state(&state)
+        .unwrap()
+        .hanging_model(0);
+    let mut chain = model
+        .quads
+        .iter()
+        .filter(|q| q.vertices.iter().all(|p| p[2] == 8.0));
+    let front = chain.next().unwrap();
+    let back = chain.next().unwrap();
+    for (p, uv) in front.vertices.iter().zip(front.uv) {
+        let i = back.vertices.iter().position(|v| v == p).unwrap();
+        assert_eq!(back.uv[i], uv);
+    }
+}
+
+#[test]
 fn transparent_hanging_sign_chains_use_cutout() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir
