@@ -82,9 +82,9 @@ struct Placement {
     seq: usize,
 }
 
-struct Regular<'a> {
+struct Regular {
     triangle: usize,
-    replay: std::sync::OnceLock<Option<Box<deep::Face<'a>>>>,
+    replay: usize,
 }
 
 pub(in crate::rasterizer::stream::pull) struct Index<'a> {
@@ -101,7 +101,8 @@ pub(in crate::rasterizer::stream::pull) struct Index<'a> {
     thin: Vec<(Placement, [f64; 4])>,
     solid: Vec<QuadRender<Point>>,
     glass: Vec<Triangle>,
-    regular: Vec<Regular<'a>>,
+    regular: Vec<Regular>,
+    replay: Vec<std::sync::OnceLock<Option<Box<deep::Face<'a>>>>>,
     bins: Pyramid,
 }
 
@@ -270,6 +271,7 @@ impl<'a> Index<'a> {
             solid: vec![],
             glass: vec![],
             regular: vec![],
+            replay: vec![],
             bins: Pyramid::new(g, side),
         });
         prepared
@@ -451,11 +453,21 @@ impl<'a> Index<'a> {
                         })
                         .collect::<Vec<_>>()
                 });
+                // Share only the projection. The lossless triangle record
+                // includes sampling and shading; submission order remains
+                // per layer. Drop the lookup table after each batch.
+                let mut projections = HashMap::new();
                 for (rect, id) in rects.into_iter().flatten() {
                     i.bins.push_rect(rect, GLASS | i.regular.len() as u32);
+                    let replay = *projections
+                        .entry(i.glass[id].encode_record(0))
+                        .or_insert_with(|| {
+                            i.replay.push(Default::default());
+                            i.replay.len() - 1
+                        });
                     i.regular.push(Regular {
                         triangle: id,
-                        replay: Default::default(),
+                        replay,
                     });
                 }
             }
@@ -636,13 +648,13 @@ impl Scratch {
     ) -> Vec<Option<&'a deep::Face<'b>>> {
         // Pending is sorted by nearest depth. Reverse terrain slices can
         // only lower the upper bound, leaving the entire suffix behind.
-        self.pending
+        let end = self.pending.partition_point(|&(near, _, _)| near <= upper);
+        self.pending[..end]
             .iter()
-            .take_while(|&&(near, _, _)| near <= upper)
             .map(|&(_, _, id)| {
                 let index = g.entities.as_ref().unwrap();
                 let r = index.regular.get(id)?;
-                r.replay
+                index.replay[r.replay]
                     .get_or_init(|| {
                         deep::Face::replay(
                             &index.glass[r.triangle],

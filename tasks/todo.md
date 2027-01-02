@@ -3380,4 +3380,4 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Isolate the three overdraw changes and check link order on unchanged workloads.
 - [x] Verify transparent early exit and exact replay against the full CPU suite.
 - [ ] Non-overlap suite wall time remains 0.36% above baseline on the first pass.
-- [ ] Preserve equal-depth entity passes and limit projection work during reverse traversal.
+- [x] Preserve equal-depth entity passes and limit projection work during reverse traversal.
