@@ -296,31 +296,35 @@ impl Packet {
         surfaces: &mut surfaces::Cache<'a>,
     ) {
         let m = &g.models[id];
-        // Fluid heights affect vertices, not the six axis normals. If the
-        // camera-facing neighbors all contain this fluid there is no surface
-        // to build, even when the levels in those columns differ.
-        if m.pure_water.is_some()
-            && g.camera.forward().into_iter().enumerate().all(|(axis, d)| {
-                if d == 0. {
-                    return true;
-                }
-                let mut q = p;
-                q[axis] -= d.signum() as i64;
-                g.lookup(q)
-                    .is_some_and(|other| g.models[other].pure_water == m.pure_water)
-            })
-        {
+        if m.dynamic {
+            if !m.fluid.is_some_and(|kind| g.covered(p, kind)) {
+                let (faces, rejected) = surfaces.faces(g, p);
+                self.draw_faces::<SINGLE, REVERSE, true>(g, p, id, u64::MAX, s, faces, rejected);
+            }
+            if m.faces.len() <= 63 {
+                mask &= !(1 << 63);
+            }
+            if mask == 0 || m.faces.is_empty() {
+                return;
+            }
+        }
+        if g.suppressed.is_some_and(|set| set.contains(&p)) {
             return;
         }
-        if !m.dynamic && g.suppressed.is_some_and(|set| set.contains(&p)) {
-            return;
-        }
-        let (faces, rejected) = if m.dynamic {
-            mask = u64::MAX;
-            surfaces.faces(g, p)
-        } else {
-            (m.faces.as_slice(), [0; 3])
-        };
+        self.draw_faces::<SINGLE, REVERSE, false>(g, p, id, mask, s, &m.faces, [0; 3]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_faces<const SINGLE: bool, const REVERSE: bool, const DYNAMIC: bool>(
+        &mut self,
+        g: &Grid,
+        p: Pos,
+        id: usize,
+        mut mask: u64,
+        s: &mut Stats,
+        faces: &[Face],
+        rejected: [u64; 3],
+    ) {
         let center = g.camera.project(p.map(|v| v as f64));
         let pad = g.camera.scale() * g.margin + 0.00001;
         let x0 = self.origin[0] - center[0] - pad;
@@ -337,7 +341,8 @@ impl Packet {
                 }
             }
             let Some(f) = faces.get(i) else { break };
-            let face = i;
+            // Reserve the first six sequence numbers for the cell surface.
+            let face = i + if DYNAMIC { 0 } else { 6 };
             if i >= 63 {
                 i += 1;
             }
@@ -368,7 +373,12 @@ impl Packet {
                 projected
             };
             let quad_plane = crate::depth::Plane::through(&vertices, &g.camera);
-            let mut colors = m.dynamic.then_some(f.colors);
+            let flat = !DYNAMIC && (!f.ao || f.cull.is_none());
+            let mut colors = if flat {
+                Some([f.colors[3]; 4])
+            } else {
+                DYNAMIC.then_some(f.colors)
+            };
             for (tri, ix) in [[0, 1, 2], [0, 2, 3]].into_iter().enumerate() {
                 let [a, b, c] = ix.map(|j| points[j]);
                 let area = edge(a, b, c);
@@ -394,6 +404,7 @@ impl Packet {
                     continue;
                 }
                 let inv = 1. / area;
+                let uv = ix.map(|i| f.uv[i].map(f64::from));
                 let positive = area > 0.;
                 let open = open_edges([a, b, c], positive);
                 let plane = quad_plane.or_else(|| {
@@ -411,7 +422,7 @@ impl Packet {
                 // exact projected edges, UV samples and AO only when all
                 // inputs except depth and submission order still match.
                 let cached = if (REVERSE || (f.glass && !large && !SINGLE && self.share_planes))
-                    && !m.dynamic
+                    && !DYNAMIC
                     && f.portal.is_none()
                     && g.camera.right()[g.axis] == 0.
                     && g.camera.up()[g.axis] == 0.
@@ -491,7 +502,7 @@ impl Packet {
                     let range = if SINGLE {
                         0..1
                     } else {
-                        let active = if cached.is_some() {
+                        let active = if cached.is_some() || (DYNAMIC && !REVERSE) {
                             u32::MAX
                         } else {
                             self.active[y]
@@ -537,8 +548,10 @@ impl Packet {
                             (l * f64::from(a) + t * f64::from(b) + r * f64::from(c)) as f32
                         };
                         let texel = if let Some(tex) = f.texture {
-                            tex.sample(std::array::from_fn(|j| interp(ix.map(|i| f.uv[i][j]))))
-                                .unwrap_or([1.; 4])
+                            tex.sample(std::array::from_fn(|j| {
+                                (l * uv[0][j] + t * uv[1][j] + r * uv[2][j]) as f32
+                            }))
+                            .unwrap_or([1.; 4])
                         } else {
                             [1.; 4]
                         };
@@ -551,6 +564,10 @@ impl Packet {
                         let color = if let Some(effect) = f.portal {
                             g.camera
                                 .sample_portal(effect, [px, py], g.options.texture_filter)
+                        } else if flat && (l + t + r - 1.).abs() < f64::from(f32::EPSILON) / 8. {
+                            // With nonnegative weights this close to unity,
+                            // a constant f32 tint rounds back to itself.
+                            std::array::from_fn(|j| col[0][j] * texel[j])
                         } else {
                             std::array::from_fn(|j| interp(ix.map(|i| col[i][j])) * texel[j])
                         };

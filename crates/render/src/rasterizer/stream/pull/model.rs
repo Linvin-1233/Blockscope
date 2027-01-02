@@ -181,9 +181,6 @@ impl bins::Masks<'_> {
                 self.add(tri, offsets, mask, error);
             }
         }
-        if m.dynamic {
-            self.include_cell(g, m.radius, offsets);
-        }
     }
     // Sloped tops can cover any part of the projected unit cube.
     pub(super) fn include_cell(&mut self, g: &Grid, radius: Point, offsets: &mut [u64; PHASES]) {
