@@ -3378,4 +3378,5 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Separate opaque occlusion and its work-count regression on exp/opaque-overdraw.
 - [x] Reduce exact deep entity replay cost and compare pixels, time and peak memory.
 - [x] Isolate the three overdraw changes and check link order on unchanged workloads.
-- [ ] Verify transparent early exit and exact replay against the full CPU suite.
+- [x] Verify transparent early exit and exact replay against the full CPU suite.
+- [ ] Non-overlap suite wall time remains 0.36% above baseline on the first pass.
