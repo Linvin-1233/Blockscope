@@ -168,6 +168,10 @@ fn glass_display(mode: &str, position: [f64; 3], transformation: Vec<u8>) -> Vec
 }
 
 fn billboard_image(data: &[u8], side: i32, size: u32, elevation: f32) -> Vec<u8> {
+    display_image(data, side, size, 0., elevation)
+}
+
+fn display_image(data: &[u8], side: i32, size: u32, yaw: f32, elevation: f32) -> Vec<u8> {
     use nbt::*;
     let (_dir, materials) = glass_pack(128);
     let region = region_with_palette_and_lists(
@@ -202,7 +206,7 @@ fn billboard_image(data: &[u8], side: i32, size: u32, elevation: f32) -> Vec<u8>
         width: size,
         height: size,
         padding: 0.,
-        yaw: 0.,
+        yaw,
         elevation,
         supersample: 1,
         ..Default::default()
@@ -275,7 +279,7 @@ fn sheared_billboard_has_the_fixed_models_silhouette_when_viewed_head_on() {
 }
 
 #[test]
-fn thin_billboard_keeps_its_face_across_page_rounding() {
+fn thin_billboard_matches_fixed_across_page_rounding() {
     let half_angle = std::f32::consts::FRAC_1_SQRT_2;
     let mut transform = nbt::float_list("scale", &[1., 16., 0.]);
     transform.extend(nbt::float_list(
@@ -284,17 +288,15 @@ fn thin_billboard_keeps_its_face_across_page_rounding() {
     ));
     transform.extend(nbt::float_list("translation", &[-4.2e-8, 0., 0.]));
     for x in [16.5, 22.5] {
-        let data = glass_display(
-            "center",
-            [x, 8., 16.],
-            nbt::compound("transformation", &transform),
-        );
-        let image = billboard_image(&data, 32, 480, 0.);
-        assert_eq!(
-            image.iter().skip(3).step_by(4).filter(|&&a| a != 0).count(),
-            240 * 15,
-            "{x}"
-        );
+        let render = |mode| {
+            let data = glass_display(
+                mode,
+                [x, 8., 16.],
+                nbt::compound("transformation", &transform),
+            );
+            billboard_image(&data, 32, 480, 0.)
+        };
+        assert_coverage(&render("center"), &render("fixed"));
     }
 }
 
@@ -315,21 +317,55 @@ fn vertical_billboard_has_no_depth_strips() {
 }
 
 #[test]
-fn horizontal_billboard_shows_only_the_two_foreshortened_panels() {
-    let data = glass_display(
-        "horizontal",
-        [1.9375, 1.9375, 1.5],
-        nbt::compound(
-            "transformation",
-            &nbt::float_list("scale", &[0.125, 0.125, 1.]),
-        ),
-    );
-    let image = billboard_image(&data, 4, 65, 30.);
-    // At 30 degrees, each panel center is just under three pixels from the middle.
-    for (i, pixel) in image.as_chunks::<4>().0.iter().enumerate() {
-        let (x, y) = (i % 65, i / 65);
-        assert_eq!(pixel[3] != 0, x == 32 && matches!(y, 29 | 35), "{x},{y}");
+fn horizontal_billboard_uses_camera_pitch_and_stored_yaw() {
+    check_billboard("horizontal", [80., -30.], [8., 3., 1.]);
+}
+
+#[test]
+fn vertical_billboard_uses_stored_pitch_on_horizontal_surfaces() {
+    check_billboard("vertical", [45., 35.], [8., 0., 8.]);
+}
+
+#[test]
+fn center_billboard_rotates_a_cube_around_the_entity() {
+    check_billboard("center", [45., -30.], [8.; 3]);
+}
+
+fn check_billboard(mode: &str, fixed: [f32; 2], scale: [f32; 3]) {
+    let render = |mode, rotation: [f32; 2]| {
+        let mut transform = nbt::float_list("scale", &scale);
+        transform.extend(nbt::float_list("translation", &scale.map(|s| -s / 2.)));
+        let mut data = glass_display(mode, [16.; 3], nbt::compound("transformation", &transform));
+        data.extend(nbt::float_list("Rotation", &rotation));
+        display_image(&data, 32, 257, 45., 30.)
+    };
+    assert_coverage(&render(mode, [80., 35.]), &render("fixed", fixed));
+}
+
+#[test]
+fn tilted_billboard_preserves_both_nearby_rotations() {
+    for (z, w) in [(0.25881904, 0.9659258), (0.25882748, 0.96592355)] {
+        let mut transform = nbt::float_list("scale", &[10., 3., 0.1]);
+        transform.extend(nbt::float_list("translation", &[-4., -3., -0.05]));
+        transform.extend(nbt::float_list("left_rotation", &[0., 0., z, w]));
+        let render = |mode| {
+            let data = glass_display(mode, [16.; 3], nbt::compound("transformation", &transform));
+            billboard_image(&data, 32, 257, 0.)
+        };
+        assert_coverage(&render("center"), &render("fixed"));
     }
+}
+
+fn assert_coverage(actual: &[u8], fixed: &[u8]) {
+    let mask = |image: &[u8]| image.chunks_exact(4).map(|p| p[3] != 0).collect::<Vec<_>>();
+    assert_eq!(
+        mask(actual)
+            .iter()
+            .zip(mask(fixed))
+            .filter(|(a, b)| **a != *b)
+            .count(),
+        0
+    );
 }
 
 #[test]

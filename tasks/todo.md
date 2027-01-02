@@ -1,7 +1,7 @@
 ## Still image backends
 
 - [x] Reproduce edge-on block display lines, lost sprites and page-dependent coverage.
-- [x] Preserve flat billboards and project tilted block displays as one model on CPU and GPU.
+- [ ] Rotate each block, text and item display around its entity with Minecraft's billboard angles.
 - [x] Compare both mesh paths, viewer coverage and ordinary 4K renders against main.
 - [x] Remove experimental CPU ray output and retain shared traversal and raster tests.
   Earlier entries about the retired backend describe historical builds only.
