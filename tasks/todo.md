@@ -2,11 +2,14 @@
 
 - [x] Measure 12 scenes at 1024 and 4K, including launch and teardown.
 - [x] Overlap catalog and archive initialization: 12 scenes, 5 pairs per size,
-  geometric mean wall time down 11.56% at 1024 and 5.50% at 4K.
+  geometric mean wall time down 8.48% at 1024 and 4.69% at 4K against #74.
 - [x] Preserve byte rounding around all half steps. Across 12 scenes at both
   sizes, widening the final addition saved 4.06% over 7 pairs.
-- [ ] Check PNG bytes, diagnostics, elapsed time and peak memory against main.
-- [ ] Run the workspace check and build the wasm32 worker.
+- [x] Stop after the downsampling trial saved only 1.29%; keep existing code.
+- [x] Compare against main: 998 PNGs and diagnostics matched. All 120 corpus
+  medians improved. Large inputs were 1.91% faster, but geometric mean peak
+  RSS increased 0.12% over 15 pairs, missing the memory goal.
+- [x] Run the workspace check and build the wasm32 worker.
 
 ## Independent model and neighborhood surfaces
 
