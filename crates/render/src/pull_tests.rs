@@ -4,6 +4,8 @@ use blockscope_mesh::{BlockCatalog, ColorBlockCatalog, MeshLimits, ResolvedBlock
 use blockscope_scene::BlockStateKey;
 use std::sync::Arc;
 
+mod billboard;
+
 struct Mixed(ColorBlockCatalog);
 
 #[test]
@@ -173,7 +175,6 @@ fn billboard_image(data: &[u8], side: i32, size: u32, elevation: f32) -> Vec<u8>
 
 fn display_image(data: &[u8], side: i32, size: u32, yaw: f32, elevation: f32) -> Vec<u8> {
     use nbt::*;
-    let (_dir, materials) = glass_pack(128);
     let region = region_with_palette_and_lists(
         "r",
         [0; 3],
@@ -195,8 +196,18 @@ fn display_image(data: &[u8], side: i32, size: u32, yaw: f32, elevation: f32) ->
     .unwrap()
     .into_scene()
     .unwrap();
+    render_display_scene(&scene, size, yaw, elevation)
+}
+
+fn render_display_scene(
+    scene: &blockscope_scene::Scene,
+    size: u32,
+    yaw: f32,
+    elevation: f32,
+) -> Vec<u8> {
+    let (_dir, materials) = glass_pack(128);
     let prepared = blockscope_entity_mesh::prepare_scene_stream(
-        &scene,
+        scene,
         Some(&materials),
         &MeshLimits::default(),
         Default::default(),
@@ -254,7 +265,7 @@ fn orb_billboard_faces_the_camera_at_sideways_stored_yaw() {
 }
 
 #[test]
-fn sheared_billboard_has_the_fixed_models_silhouette_when_viewed_head_on() {
+fn rotated_scaled_billboard_has_the_fixed_models_silhouette_when_viewed_head_on() {
     // X and Z project to parallel lines. The fractional placement makes their
     // packed endpoints non-collinear, while the other sides have real width.
     let render = |mode| {
