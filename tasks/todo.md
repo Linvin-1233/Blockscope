@@ -4,7 +4,11 @@
 - [x] Reject inflated archive reuse (about 1% faster) and measure pool creation.
   Keeping the configured CPU pool alive reduced thread starts from 87.1 to
   2.7 per 1024 image. Explicit overrides live only for the request.
-- [ ] Compare working buffers and decoded resources; verify output, RSS and scaling.
+- [x] Drop RGBA reuse and decoded asset caching below the 3% threshold.
+  All 120 scene/size medians improved with pool reuse. PNGs and reports
+  matched across three orders. After a large scene the next 1024 image
+  still had higher p95 latency. RSS rose by less than 1 MiB over the last
+  1,000 of 6,000 requests with either cache budget.
 
 ## Built-in catalog startup
 
