@@ -1,3 +1,11 @@
+## Small CPU stills
+
+- [x] Measure 12 scenes at 1024 and 4K, including launch and teardown.
+- [x] Overlap catalog and archive initialization: 12 scenes, 5 pairs per size,
+  geometric mean wall time down 11.56% at 1024 and 5.50% at 4K.
+- [ ] Check PNG bytes, diagnostics, elapsed time and peak memory against main.
+- [ ] Run the workspace check and build the wasm32 worker.
+
 ## Independent model and neighborhood surfaces
 
 - [x] Measure the cost of removing region wall submission: 3.047 s at 4K 2×.
