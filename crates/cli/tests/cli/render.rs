@@ -1,10 +1,13 @@
 use super::*;
 
 #[test]
-fn local_supersampling_reaches_8192_without_disabling_other_limits() {
+fn local_supersampling_reaches_32768_without_disabling_other_limits() {
     let missing = "missing.litematic";
     for flags in [
         vec!["--size", "8k", "--stream-mesh", "off"],
+        vec!["--size", "16k"],
+        vec!["--size", "32k", "--views", "45,225"],
+        vec!["--size", "32768", "--ss", "4"],
         vec!["--width", "8192", "--height", "8192", "--ss", "4"],
         vec!["--size", "4096"],
         vec!["--size", "4096", "--ss", "4"],
@@ -22,10 +25,18 @@ fn local_supersampling_reaches_8192_without_disabling_other_limits() {
             "{err}"
         );
     }
-    let result = run(&[missing, "--size", "8193", "--force-limits"]);
+    for mode in ["--quantize-mesh", "--backend=gpu", "--terminal"] {
+        let result = run(&[missing, "--size", "32k", mode, "--force-limits"]);
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            err.contains("OUTPUT_TOO_LARGE") && err.contains("CPU"),
+            "{err}"
+        );
+    }
+    let result = run(&[missing, "--size", "32769", "--force-limits"]);
     let err = String::from_utf8_lossy(&result.stderr);
     assert!(
-        err.contains("8193x8193") && err.contains("33") && err.contains("8192"),
+        err.contains("32769x32769") && err.contains("33") && err.contains("32768"),
         "{err}"
     );
     let help = run(&["-h"]);

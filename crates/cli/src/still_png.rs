@@ -11,6 +11,11 @@ use zlib_rs::{Deflate, DeflateFlush};
 const WINDOW: usize = 32768;
 
 fn strip_rows(height: u32, stride: usize) -> usize {
+    // Keep existing PNG bytes. On wider/taller canvases keep enough
+    // independent deflaters busy within a single batch of resolved rows.
+    if height > 8192 || stride > 8192 * 4 {
+        return (16 * WINDOW).div_ceil(stride);
+    }
     (height as usize)
         .div_ceil(48)
         .max((8 * WINDOW).div_ceil(stride))
@@ -21,29 +26,57 @@ pub(crate) fn write(
     out: impl Write + Send,
     threads: u32,
 ) -> Result<(), RenderError> {
-    // Amortize each deflater's window and hash tables over its
-    // input. Keep strip boundaries independent of the worker count.
-    let stride = image.width as usize * 4;
-    let rows = strip_rows(image.height, stride);
-    let count = image.rgba.len().div_ceil(rows * stride);
-    let writer = header(out, image.width, image.height).map_err(error)?;
+    let mut sink = Bands::new(out, image.width, image.height).map_err(error)?;
+    write_batch(&mut sink, &image.rgba, threads)?;
+    finish(sink.writer, sink.sum).map_err(error)
+}
+
+pub(crate) fn write_batch<W: Write + Send>(
+    bands: &mut Bands<W>,
+    mut rgba: &[u8],
+    threads: u32,
+) -> Result<(), RenderError> {
+    let stride = bands.stride;
+    let rows = bands.rows;
+    // A raster batch can end inside a compression strip. Continue its
+    // deflater before starting the next independent strips in parallel.
+    if let Some((_, left)) = &bands.part {
+        let (prefix, rest) = rgba.split_at(rgba.len().min(left * stride));
+        bands.write_rows(prefix)?;
+        rgba = rest;
+    }
+    let last = rgba.len() == bands.remaining * stride;
+    let size = rows * stride;
+    let (rgba, tail) = rgba.split_at(if last {
+        rgba.len()
+    } else {
+        rgba.len() / size * size
+    });
+    if rgba.is_empty() {
+        return bands.write_rows(tail);
+    }
+    let count = rgba.len().div_ceil(size);
     let pending = vec![None; count];
-    let output = Mutex::new((writer, 1, 0, pending));
+    let output = Mutex::new((&mut bands.writer, bands.sum, 0, pending));
     // Start strips in scanline order so that workers can write completed
     // prefixes while later strips are still compressing.
     let next = AtomicUsize::new(0);
     let results = Workers::new(worker_count(threads, usize::MAX)).map(vec![(); count], |_, ()| {
         let i = next.fetch_add(1, Ordering::Relaxed);
         let start = i * rows * stride;
-        let strip = &image.rgba[start..image.rgba.len().min(start + rows * stride)];
-        let above = &image.rgba[start.saturating_sub(stride)..start];
+        let strip = &rgba[start..rgba.len().min(start + size)];
+        let above = if start == 0 {
+            &bands.prev[..]
+        } else {
+            &rgba[start - stride..start]
+        };
         let mut part = Strip::new(stride);
         let mut prev = above;
         for row in strip.chunks_exact(stride) {
             part.push(row, prev)?;
             prev = row;
         }
-        let part = part.finish(i + 1 == count)?;
+        let part = part.finish(last && i + 1 == count)?;
         let mut output = output.lock().unwrap();
         let (writer, checksum, first, pending) = &mut *output;
         pending[i] = Some(part);
@@ -61,8 +94,13 @@ pub(crate) fn write(
         Ok::<_, RenderError>(())
     });
     results.into_iter().collect::<Result<(), _>>()?;
-    let (writer, checksum, _, _) = output.into_inner().unwrap();
-    finish(writer, checksum).map_err(error)
+    bands.sum = output.into_inner().unwrap().1;
+    bands.remaining -= rgba.len() / stride;
+    if !last {
+        bands.prev.clear();
+        bands.prev.extend_from_slice(&rgba[rgba.len() - stride..]);
+    }
+    bands.write_rows(tail)
 }
 
 fn error(e: png::EncodingError) -> RenderError {
@@ -232,26 +270,32 @@ pub(crate) fn band_rows<W: Write>(
     width: u32,
     height: u32,
 ) -> Result<Rows<impl RowSink>, RenderError> {
-    let stride = width as usize * 4;
     Ok(Rows::new(
         layout,
-        Bands {
-            writer: header(file, width, height).map_err(staging)?,
+        Bands::new(file, width, height).map_err(staging)?,
+    ))
+}
+
+impl<W: Write> Bands<W> {
+    pub(crate) fn new(file: W, width: u32, height: u32) -> Result<Self, png::EncodingError> {
+        let stride = width as usize * 4;
+        Ok(Self {
+            writer: header(file, width, height)?,
             prev: Vec::with_capacity(stride),
             stride,
             rows: strip_rows(height, stride),
             remaining: height as usize,
             part: None,
             sum: 1,
-        },
-    ))
+        })
+    }
 }
 
-fn staging(e: png::EncodingError) -> RenderError {
+pub(crate) fn staging(e: png::EncodingError) -> RenderError {
     RenderError::temp_storage(format!("PNG staging: {e}"))
 }
 
-struct Bands<W: Write> {
+pub(crate) struct Bands<W: Write> {
     writer: png::Writer<W>,
     prev: Vec<u8>,
     stride: usize,
@@ -312,6 +356,14 @@ fn parallel_strips_decode_as_one_rgba_image() {
     };
     let mut png = Vec::new();
     write(&image, &mut png, 2).unwrap();
+    // Alternate between splitting a compression strip and ending on its boundary.
+    let mut split = Vec::new();
+    let mut sink = Bands::new(&mut split, image.width, image.height).unwrap();
+    for rows in image.rgba.chunks(96 * 1024 * 4) {
+        write_batch(&mut sink, rows, 2).unwrap();
+    }
+    sink.finish().unwrap();
+    assert!(split == png);
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png))
         .read_info()
         .unwrap();

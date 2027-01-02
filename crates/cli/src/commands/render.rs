@@ -62,7 +62,7 @@ const DEFAULT_EDGE: u32 = 1024;
 fn parse_size(input: &str) -> Result<(u32, u32), String> {
     let dimension = |s: &str| {
         s.parse::<u32>().ok().ok_or_else(|| {
-            "expected 1080p, 1440p, 4k, 8k, pixels or WIDTHxHEIGHT (33–8192 per side)".to_owned()
+            "expected 1080p, 1440p, 4k, 8k, 16k, 32k, pixels or WIDTHxHEIGHT (33–32768 per side)".to_owned()
         })
     };
     match input.to_ascii_lowercase().as_str() {
@@ -70,6 +70,8 @@ fn parse_size(input: &str) -> Result<(u32, u32), String> {
         "1440p" => Ok((2560, 1440)),
         "4k" => Ok((3840, 2160)),
         "8k" => Ok((7680, 4320)),
+        "16k" => Ok((15360, 8640)),
+        "32k" => Ok((30720, 17280)),
         value => {
             let (w, h) = value.split_once('x').unwrap_or((value, value));
             Ok((dimension(w)?, dimension(h)?))
@@ -86,7 +88,11 @@ pub(crate) struct RenderArgs {
     /// Defaults to the input name with a .png extension in the current directory. If taken, append -2, -3, etc. Multiple views share a number and add -yaw-ANGLE. Explicit paths overwrite.
     #[arg(short, long, value_name = "PATH")]
     output: Option<PathBuf>,
-    /// 1080p, 1440p, 4k, 8k (7680x4320), square pixels or WIDTHxHEIGHT (33–8192 per side; default: 1024x1024).
+    /// 1080p, 1440p, 4k, 8k (7680x4320), 16k (15360x8640), 32k (30720x17280), square pixels or WIDTHxHEIGHT (33–32768 per side; default: 1024x1024).
+    ///
+    /// Use default CPU streaming for large PNGs. Four 32K examples on an earlier
+    /// build (Ryzen 9 9900X, 2x sampling) took 0.7–6 s, 103–645 MiB peak and
+    /// 18–343 MB on disk. Some viewers cannot open 32K images.
     #[arg(long, value_parser = parse_size, conflicts_with_all = ["width", "height"])]
     size: Option<(u32, u32)>,
     /// Print only saved paths, one per line.
@@ -100,10 +106,10 @@ pub(crate) struct RenderArgs {
     band_rows: Option<u32>,
     #[command(flatten)]
     selection: candidate::SelectionArgs,
-    /// Output width in pixels (33–8192).
+    /// Output width in pixels (33–32768).
     #[arg(long, default_value_t = DEFAULT_EDGE, value_name = "PIXELS")]
     width: u32,
-    /// Output height in pixels (33–8192).
+    /// Output height in pixels (33–32768).
     #[arg(long, default_value_t = DEFAULT_EDGE, value_name = "PIXELS")]
     height: u32,
     /// Horizontal rotation: 0 from south, 45 from southwest.
@@ -282,7 +288,7 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
         .collect();
     let single_png = !show_terminal && !args.no_file && view_count == 1;
     for options in &mut view_options {
-        limits::validate(options, &mut args, single_png)?;
+        limits::validate(options, &mut args, single_png, show_terminal)?;
     }
 
     let progress = Progress::new(args.json || args.quiet);
@@ -437,6 +443,16 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
                     bar.message(format!("View {}/{view_count}: meshing", index + 1));
                 }
                 let update = |done, total| bar.update(done, total);
+                if limits::batch_output(options) {
+                    let path = reserved.get(index).map_or_else(
+                        || view_output_path(&output_path, view_count, options.yaw),
+                        |(path, _)| path.clone(),
+                    );
+                    let result = output::write_batches(path, options, &prepared, &update);
+                    bar.finish();
+                    results.push(result?);
+                    continue;
+                }
                 let result = crate::stream_view(
                     &scene,
                     &prepared,

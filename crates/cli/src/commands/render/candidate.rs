@@ -23,7 +23,7 @@ pub(super) struct SelectionArgs {
     auto_policy: AutoPolicy,
     /// Limit CPU raster pixel buffers in MiB under the cost policy. Selects bands when needed.
     #[arg(long, value_name = "MIB")]
-    pixel_budget_mib: Option<NonZeroU32>,
+    pub(super) pixel_budget_mib: Option<NonZeroU32>,
 }
 
 pub(super) fn validate(args: &RenderArgs, terminal: bool, views: usize) -> Result<(), CliError> {

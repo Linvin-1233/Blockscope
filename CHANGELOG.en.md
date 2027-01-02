@@ -17,8 +17,9 @@ User-facing changes are recorded here. The format follows
 
 ### Changed
 
-- `--size` accepts `1080p`, `1440p`, `4k`, `8k` (7680×4320), a square edge or `WIDTHxHEIGHT`. The default remains 1024×1024.
-- Default local CPU streaming accepts 8192×8192 at 1–4× supersampling. Large single-view CPU PNGs with `--stream-mesh off` use bands above the full-frame budget when either side exceeds 4096. Service, Worker and animation limits are unchanged.
+- `--size` accepts `1080p`, `1440p`, `4k`, `8k` (7680×4320), `16k` (15360×8640), `32k` (30720×17280), a square edge or `WIDTHxHEIGHT`. The default remains 1024×1024.
+- Local CPU PNGs accept 33–32768 pixels per side at 1–4× sampling. The default renderer writes large views in batches. Two 32K examples at 2× on a Ryzen 9 9900X took 0.71–2.63 seconds and 94–113 MiB peak memory, producing 18–307 MB files. Some viewers cannot open images this large. Large single-view CPU PNGs with `--stream-mesh off` use bands above the full-frame budget when either side exceeds 4096. Service, supervisor, Worker, animation and library defaults are unchanged.
+- In single runs, S1 Heavy drew 1.6 ms faster at 1024 and 0.2 ms slower at 4K. A small house drew 0.1 ms faster at both sizes. All four PNGs matched the base byte for byte.
 
 - Native full-frame CPU streaming in `blockscope FILE`, `bench` and `serve` now walks front to back and shares occupancy masks across views. Skipped hidden geometry is excluded from face quotas, triangles and pixel work. `meshMs` includes preparation; per-view indexing, drawing and statistics count toward `renderMs`.
 - On this path `bench` reports non-air cells after overlap resolution in both `blocksVisited` and `blocksRendered`, and unknown cells among them in `unknownBlocks`. Earlier counts depended on candidate pages and visibility filtering. `pages` now counts block pages hit by samples plus supplemental pages. Previously, block pages counted when they produced geometry.

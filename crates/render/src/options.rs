@@ -162,7 +162,7 @@ impl RenderOptions {
     /// aspect ratios that are not useful for previews and complicate the service
     /// contract.
     pub const MAX_DIMENSION: u32 = 4096;
-    pub const MAX_STILL_DIMENSION: u32 = 8192;
+    pub const MAX_STILL_DIMENSION: u32 = 32768;
 
     pub fn validate(&self) -> Result<(), RenderError> {
         if self.width == 0 || self.height == 0 {

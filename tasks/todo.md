@@ -1,3 +1,11 @@
+## Local 32K stills
+
+- [x] Add 16K, keep the existing save path through 8K and stage larger PNGs without hard links.
+- [x] B1: accept 30720x17280 and up to 32768 per side locally; reject larger sizes and unsafe full frames before drawing.
+- [x] B2: bound pixel, PNG and spatial buffers; publish complete views only.
+- [x] B3: compare existing PNG bytes and resource use; check extreme coordinates against CPU bands.
+- [x] Document measured limits in both languages. Final checks: `cargo xtask check` and the wasm32 Worker build.
+
 ## Still image backends
 
 - [x] Apply spawner pitch after display orientation and shade each viewer face once even when its projection folds.

@@ -106,6 +106,7 @@ struct Stats {
     #[cfg(test)]
     reverse_cells: u64,
 }
+
 impl StreamingRenderer<'_> {
     #[cfg(test)]
     pub(crate) fn pull(
@@ -115,7 +116,9 @@ impl StreamingRenderer<'_> {
         textures: &TextureSet,
         progress: Option<PageProgress<'_>>,
     ) -> Result<(RenderOutput, MeshStatistics), RenderError> {
-        Self::walk(scene, options, catalog, textures, progress, None, None)
+        Self::walk(
+            scene, options, catalog, textures, progress, None, None, None,
+        )
     }
 
     /// Render the source scene using the remaining geometry budget from preparation.
@@ -132,7 +135,29 @@ impl StreamingRenderer<'_> {
             progress,
             Some(prepared),
             None,
+            None,
         )
+    }
+
+    /// Resolve complete rows in order, keeping the camera and packet grid fixed.
+    pub fn pull_rows(
+        options: &RenderOptions,
+        prepared: &blockscope_entity_mesh::PreparedSceneStream,
+        progress: Option<PageProgress<'_>>,
+        mut sink: impl crate::band::RowSink,
+    ) -> Result<(RenderStatistics, MeshStatistics), RenderError> {
+        let (output, mesh) = Self::walk(
+            prepared.scene(),
+            options,
+            &prepared.block_catalog(),
+            &prepared.textures,
+            progress,
+            Some(prepared),
+            None,
+            Some(&mut sink),
+        )?;
+        sink.finish()?;
+        Ok((output.statistics, mesh))
     }
 
     /// Repeat a fixed camera with its immutable projection. The closure
@@ -152,10 +177,12 @@ impl StreamingRenderer<'_> {
                 progress,
                 Some(prepared),
                 Some(&mut index),
+                None,
             )
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn walk<'a>(
         scene: &'a Scene,
         options: &'a RenderOptions,
@@ -164,6 +191,7 @@ impl StreamingRenderer<'_> {
         progress: Option<PageProgress<'_>>,
         prepared: Option<&'a blockscope_entity_mesh::PreparedSceneStream>,
         fixed_index: Option<&mut Option<Arc<entities::Index<'a>>>>,
+        mut sink: Option<&mut dyn crate::band::RowSink>,
     ) -> Result<(RenderOutput, MeshStatistics), RenderError> {
         let limits = prepared
             .map(|p| {
@@ -383,13 +411,22 @@ impl StreamingRenderer<'_> {
         } else {
             g.address = address::Address::new(&g);
         }
-        g.space = space::Space::new(&g, side, prepared.and_then(|p| p.occupancy()));
-        g.overhangs = pyramid::Overhangs::new(&g, side);
+        // Bound the screen indexes to 2048² cells. Group whole packets so
+        // every depth interval and candidate list remains conservative.
+        let mut shift = 0;
+        while options.internal_width().max(options.internal_height()) as usize
+            > (2048 * side) << shift
+        {
+            shift += 1;
+        }
+        let cell = side << shift;
+        g.space = space::Space::new(&g, cell, prepared.and_then(|p| p.occupancy()));
+        g.overhangs = pyramid::Overhangs::new(&g, cell);
         if let Some(p) = supplement {
             g.entities = Some(match fixed_index {
                 Some(Some(index)) => index.clone(),
                 slot => {
-                    let index = Arc::new(entities::Index::new(&g, p, side)?);
+                    let index = Arc::new(entities::Index::new(&g, p, cell)?);
                     if let Some(slot) = slot {
                         *slot = Some(index.clone());
                     }
@@ -399,9 +436,15 @@ impl StreamingRenderer<'_> {
         }
         let build = ResolveTiming::elapsed(start);
         let (w, h) = (options.width as usize, options.height as usize);
-        let mut rgba = vec![0; w * h * 4];
         let rows = (side / factor).max(1);
         let strips = h.div_ceil(rows);
+        let strip_bytes = rows * w * 4;
+        let batch = if sink.is_some() {
+            (32 * 1024 * 1024 / strip_bytes).max(1)
+        } else {
+            strips
+        };
+        let mut rgba = vec![0; (batch * rows).min(h) * w * 4];
         let threads = if BARE_WASM {
             1
         } else {
@@ -415,8 +458,8 @@ impl StreamingRenderer<'_> {
         let alloc = ResolveTiming::elapsed(start);
         // Claim one strip at a time. Unequal core speeds and uneven
         // projected coverage should not leave a long tail on one worker.
-        let queue = Mutex::new(rgba.chunks_mut(rows * w * 4).enumerate());
-        let result = workers.map(vec![(); threads], |_, ()| {
+        type Queue<'a> = Mutex<std::iter::Enumerate<std::slice::ChunksMut<'a, u8>>>;
+        let draw = |_, (first, queue): (usize, &Queue<'_>)| {
             let mut surfaces = surfaces::Cache::new(&g)?;
             let mut stats = Stats::default();
             let mut packet = packet::Packet::new(side);
@@ -426,6 +469,10 @@ impl StreamingRenderer<'_> {
                 let Some((strip, out)) = queue.lock().unwrap().next() else {
                     break;
                 };
+                let strip = first + strip;
+                if first != 0 {
+                    out.fill(0);
+                }
                 let y = strip * rows;
                 for x in (0..w).step_by(rows) {
                     (
@@ -434,7 +481,7 @@ impl StreamingRenderer<'_> {
                         packet.sky,
                         packet.shape,
                         packet.occupied,
-                    ) = g.space.at(x / rows, strip);
+                    ) = g.space.at((x / rows) >> shift, strip >> shift);
                     if packet.span[0] >= packet.span[1]
                         && g.entities.is_none()
                         && g.overhangs.is_none()
@@ -489,10 +536,9 @@ impl StreamingRenderer<'_> {
                 }
             }
             Ok::<_, RenderError>(stats)
-        });
+        };
         let mut totals = Stats::default();
-        for s in result {
-            let s = s?;
+        let mut merge = |s: Stats| {
             merge_page_statistics(&mut totals.entities, &s.entities);
             totals.layers += s.layers;
             totals.cells += s.cells;
@@ -515,6 +561,17 @@ impl StreamingRenderer<'_> {
             totals.mesh.opaque_quads += s.mesh.opaque_quads;
             totals.mesh.cutout_quads += s.mesh.cutout_quads;
             totals.mesh.translucent_quads += s.mesh.translucent_quads;
+        };
+        for first in (0..strips).step_by(batch) {
+            let len = rgba.len().min((h - first * rows) * w * 4);
+            let pixels = &mut rgba[..len];
+            let queue = Mutex::new(pixels.chunks_mut(strip_bytes).enumerate());
+            for s in workers.map(vec![(first, &queue); threads], draw) {
+                merge(s?);
+            }
+            if let Some(sink) = &mut sink {
+                sink.write_rows(pixels)?;
+            }
         }
         if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
             eprintln!(

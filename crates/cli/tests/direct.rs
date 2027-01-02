@@ -4,6 +4,45 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(unix)]
+#[test]
+fn png_uses_normal_file_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("model.litematic"), support::basic_fixture()).unwrap();
+    let result = support::isolated_cli()
+        .current_dir(root)
+        .args(["model.litematic", "--size", "64"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let mode = |name: &str| root.join(name).metadata().unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode("model.png"), mode("model.litematic"));
+}
+
+#[cfg(unix)]
+#[test]
+fn png_writes_through_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("model.litematic"), support::basic_fixture()).unwrap();
+    std::fs::write(root.join("target.png"), b"old").unwrap();
+    std::os::unix::fs::symlink("target.png", root.join("link.png")).unwrap();
+    let result = support::isolated_cli()
+        .current_dir(root)
+        .args(["model.litematic", "--size", "64", "-o", "link.png"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(root.join("link.png").is_symlink());
+    assert!(
+        std::fs::read(root.join("target.png"))
+            .unwrap()
+            .starts_with(b"\x89PNG")
+    );
+}
+
 fn jar(root: &Path, path: &str, id: &str, version: i32) {
     let path = root.join(path);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

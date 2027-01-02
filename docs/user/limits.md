@@ -7,9 +7,15 @@ description: "Sample-count calculations, resource caps, and security requirement
 
 The renderer checks both the output dimensions and the total sample count. The sample count is `width × height × supersampling factor²`.
 
-Local stills accept 33–8192 pixels per side. `blockscope model.litematic --size 8k` produces 7680×4320 at 2× sampling by default. `--size 8192 --ss 4` produces a square PNG without requiring `--force-limits`. `--ss` is short for `--supersample`. An 8192² RGBA image alone takes 256 MiB. The default CPU stream resolves small tiles. CPU bands allow up to 256 rows per band at 8192 pixels wide and 4× sampling.
+Local stills accept 33–32768 pixels per side. `blockscope model.litematic --size 16k` writes 15360×8640; `--size 32k` writes 30720×17280. Both default to 2× sampling. `--size 32768 --ss 4` writes the largest square PNG. These sizes do not require `--force-limits`. `--ss` is short for `--supersample`. For multiple angles, add `--views 45,225`.
 
-Above 33,554,432 samples, `auto` uses the CPU. If either side exceeds 4096, a single PNG with `--stream-mesh off` keeps the mesh and automatically draws 64 rows at a time. For multiple views use default CPU streaming. Full-frame modes such as GPU and `--quantize-mesh` must fit the sample budget even with `--force-limits` at these new sizes. `--size 8k --ss 1` fits; the GPU must also support the sampled dimensions and readback buffer. Service, Worker, animation and library defaults are unchanged.
+On a Ryzen 9 9900X at 2× sampling, a 32K small house took 0.71 seconds, peaked at 94 MiB and produced an 18 MB PNG. S1 Heavy took 2.63 seconds, peaked at 113 MiB and produced a 307 MB PNG. Larger scenes may need more. The default CPU stream sends large images to the encoder in batches of up to 32 MiB. A viewer may still need about 2 GiB for decoded RGBA pixels alone (4 GiB for the largest square). Some viewers cannot open these files.
+
+Only these two scenes were timed, once each per size. Compared with the previous renderer, draw time at 1024 fell by 0.1 ms for the house and 1.6 ms for S1 Heavy. At 4K it fell by 0.1 ms for the house and rose by 0.2 ms for S1 Heavy. The PNGs at both existing sizes were byte-identical.
+
+Above 33,554,432 **output pixels**, the default CPU renderer draws and compresses batches of rows. Terminal output and `--no-file` are unavailable there. Smaller images, including `--size 8k`, keep their existing save behavior.
+
+Above 33,554,432 **samples**, `auto` uses the CPU. If either side exceeds 4096, a single PNG with `--stream-mesh off` keeps the mesh and automatically draws 64 rows at a time. At width 32768 with 4× sampling, 64 is also the maximum `--band-rows`. GPU and unbanded `--quantize-mesh` must fit the sample budget even with `--force-limits` at these sizes. `--size 8k --ss 1` fits; the GPU must also support the sampled dimensions and readback buffer. Service, supervisor, Worker, animation and library defaults are unchanged.
 
 ## Default limits
 
@@ -24,8 +30,8 @@ Above 33,554,432 samples, `auto` uses the CPU. If either side exceeds 4096, a si
 | Volume | 100,000,000 blocks per region, 200,000,000 across all regions |
 | Palette entries, block entities, entities, and pending ticks | 1,000,000 of each per region |
 | Block mesh | 5,000,000 quads, 20,000,000 vertices, and 65,536 pages |
-| Output size | 4096 pixels per side, 16,777,216 pixels total; local stills: 8192 per side, 67,108,864 total |
-| Supersampling | 33,554,432 samples by default; up to 1,073,741,824 for local tiled or banded stills, subject to the per-band limit above |
+| Output size | 4096 pixels per side, 16,777,216 pixels total; local stills: 32768 per side, 1,073,741,824 total |
+| Supersampling | 33,554,432 samples by default; up to 17,179,869,184 for local tiled or banded stills, subject to the per-band limit above |
 | Request | 64 views and 256 threads |
 | Textures and assets | 2048 × 2048 pixels per texture, 256 MiB of decoded textures in total, 8 MiB per asset |
 
