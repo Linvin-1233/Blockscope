@@ -115,8 +115,10 @@ fn faint_layers_keep_dragon_eyes_at_opaque_depth() {
     let actual = StreamingRenderer::pull_prepared(&o, &prep, None).unwrap().0;
     for (a, b) in actual
         .rgba
-        .chunks_exact(4)
-        .zip(expected.rgba.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(expected.rgba.as_chunks::<4>().0)
     {
         assert_eq!(a, b);
     }
