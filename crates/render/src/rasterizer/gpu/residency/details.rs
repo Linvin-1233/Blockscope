@@ -333,7 +333,11 @@ pub(super) fn append(
                     | (q.layer.index() as u32) << 16
                     | mode << 18
                     | u32::from(lit && q.shade) << 20;
-                words[24] = u32::from_le_bytes([3; 4]);
+                // Carry the constrained angle until the parallel batches join.
+                words[24] = model
+                    .and_then(|m| m.display_angle)
+                    .unwrap_or_default()
+                    .to_bits();
                 if mode == 0 && q.layer == RenderLayer::Translucent {
                     words[23] |= rectangle(p, normal);
                 }
@@ -363,7 +367,23 @@ pub(super) fn append(
     let mut bins = HashMap::new();
     let mut counts = Vec::<usize>::new();
     let mut last = None;
+    let mut extra_words = 0;
     arena.retain_mut(|face| {
+        // Keep the common leaf stride. Constrained displays use the normal
+        // slot for a pointer to the normal and the stored angle's sin/cos.
+        if (face.words[23] >> 18) & 3 >= 2 {
+            let angle = f64::from(f32::from_bits(face.words[24])).to_radians();
+            let (sin, cos) = angle.sin_cos();
+            let offset = data.len() as u32 - 8;
+            data.extend_from_slice(&face.words[15..18]);
+            extra_words += 3;
+            face.words[15..18].copy_from_slice(&[
+                offset,
+                (sin as f32).to_bits(),
+                (cos as f32).to_bits(),
+            ]);
+        }
+        face.words[24] = 0x03030303;
         if (face.words[23] >> 16) & 3 == RenderLayer::Translucent.index() as u32 {
             glass.push(face.clone());
             return false;
@@ -385,6 +405,11 @@ pub(super) fn append(
         face.words[24] = id as u32;
         true
     });
+    if (words_needed + extra_words) * 4 > budget {
+        return Err(RenderError::unavailable(
+            "supplemental BVH exceeds navigation buffer budget",
+        ));
+    }
     let mut at = 0;
     let mut offsets: Vec<_> = counts
         .iter()

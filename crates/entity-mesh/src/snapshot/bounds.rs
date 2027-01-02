@@ -5,7 +5,7 @@ pub(crate) fn grow_billboard_bounds(
     mode: super::FaceMode,
     quad: &super::EntityQuad,
 ) {
-    let super::FaceMode::BlockBillboard { pivot, .. } = mode else {
+    let super::FaceMode::DisplayBillboard { pivot, .. } = mode else {
         return;
     };
     // A corner can sweep past the fixed pose as the camera turns.

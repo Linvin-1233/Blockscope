@@ -9,13 +9,14 @@ var<private> block_entry: f32;
 var<private> sample_order: bool;
 var<private> restart: bool;
 
-fn billboard_frame(mode:u32) -> mat3x3<f32> {
-    let forward=camera.forward.xyz;
+fn billboard_frame(mode:u32, angle:vec2<f32>) -> mat3x3<f32> {
     var right=camera.right.xyz;
     var up=camera.up.xyz;
-    if (mode>=2u && length(forward.xz)>1e-9) {
-        right=normalize(cross(forward,vec3(0.,1.,0.)));
-        up=select(vec3(0.,1.,0.),cross(vec3(0.,1.,0.),right),mode==3u);
+    if(mode==2u){
+        up=vec3(-right.z*angle.x,angle.y,right.x*angle.x);
+    }else if(mode==3u){
+        right=vec3(angle.y,0.,angle.x);
+        up=vec3(-right.z*camera.forward.y,up.y,right.x*camera.forward.y);
     }
     return mat3x3(right,up,cross(right,up));
 }
@@ -95,7 +96,12 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             let attr=grid.words[q+23u];
             let mode=(attr>>18u)&3u;
             var n=triple(q+15u);
-            if(mode!=0u){n=billboard_frame(mode)*n;}
+            var frame:mat3x3<f32>;
+            if(mode!=0u){
+                frame=billboard_frame(mode,n.yz);
+                if(mode>=2u){n=triple(grid.words[q+15u]);}
+                n=frame*n;
+            }
             if(dot(n,dir)>=0.){continue;}
             let base=translation-camera.center.xyz;
             let packed_order=grid.words[q+24u];
@@ -105,7 +111,6 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             var v2=triple(coords+6u);
             var v3=triple(coords+9u);
             if(mode!=0u){
-                let frame=billboard_frame(mode);
                 v0=frame*v0;v1=frame*v1;v2=frame*v2;v3=frame*v3;
             }
             // Rebase the ray at a nearby integer plane. The estimated

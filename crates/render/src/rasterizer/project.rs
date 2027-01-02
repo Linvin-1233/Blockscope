@@ -430,7 +430,11 @@ pub(crate) fn quad_world_positions(
     camera: &Camera,
 ) -> ([[f64; 3]; 4], [f32; 3]) {
     if let Some(model) = quad.model_billboard(page) {
-        let (right, up) = billboard_basis(quad.billboard, camera);
+        let (right, up) = billboard_basis(
+            quad.billboard,
+            camera,
+            model.display_angle.unwrap_or_default(),
+        );
         let forward = if quad.billboard == BillboardMode::Center {
             camera.forward()
         } else {
@@ -443,7 +447,14 @@ pub(crate) fn quad_world_positions(
         let world = model.offsets.map(|offset| {
             let delta = rotate(offset);
             std::array::from_fn(|a| {
-                f64::from(page.origin[a]) + f64::from(model.pivot[a]) + delta[a]
+                let pivot = f64::from(model.pivot[a]);
+                let origin = f64::from(page.origin[a]);
+                if model.display_angle.is_some() {
+                    // Match the page-local rounding of an equivalent fixed display.
+                    origin + f64::from((pivot + delta[a]) as f32)
+                } else {
+                    origin + pivot + delta[a]
+                }
             })
         });
         return (world, rotate(model.normal).map(|v| v as f32));
@@ -464,7 +475,7 @@ pub(crate) fn quad_world_positions(
         (world[0][1] + world[1][1] + world[2][1] + world[3][1]) * 0.25,
         (world[0][2] + world[1][2] + world[2][2] + world[3][2]) * 0.25,
     ];
-    let (right, up) = billboard_basis(quad.billboard, camera);
+    let (right, up) = billboard_basis(quad.billboard, camera, 0.);
     let half_width = width * 0.5;
     let half_height = height * 0.5;
     world = [
@@ -496,30 +507,20 @@ pub(crate) fn quad_world_positions(
     )
 }
 
-fn billboard_basis(mode: BillboardMode, camera: &Camera) -> ([f64; 3], [f64; 3]) {
-    let forward = camera.forward();
-    let center = (camera.right(), camera.up());
+fn billboard_basis(mode: BillboardMode, camera: &Camera, angle: f32) -> ([f64; 3], [f64; 3]) {
+    let (sin, cos) = f64::from(angle).to_radians().sin_cos();
     match mode {
-        BillboardMode::None | BillboardMode::Center => center,
+        BillboardMode::None | BillboardMode::Center => (camera.right(), camera.up()),
         BillboardMode::Vertical => {
-            let normal = normalize([-forward[0], 0.0, -forward[2]]);
-            if !finite3(normal) || length(normal) <= 1e-9 {
-                return center;
-            }
-            let right = normalize(cross([0.0, 1.0, 0.0], normal));
-            if !finite3(right) || length(right) <= 1e-9 {
-                center
-            } else {
-                (right, [0.0, 1.0, 0.0])
-            }
+            let [x, _, z] = camera.right();
+            (camera.right(), [-z * sin, cos, x * sin])
         }
         BillboardMode::Horizontal => {
-            let right = normalize(cross(forward, [0.0, 1.0, 0.0]));
-            if !finite3(right) || length(right) <= 1e-9 {
-                return center;
-            }
-            let up = cross([0.0, 1.0, 0.0], right);
-            (right, normalize(up))
+            let pitch_sin = camera.forward()[1];
+            (
+                [cos, 0., sin],
+                [-sin * pitch_sin, camera.up()[1], cos * pitch_sin],
+            )
         }
     }
 }
@@ -547,10 +548,6 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     ]
-}
-
-fn finite3(value: [f64; 3]) -> bool {
-    value.iter().all(|component| component.is_finite())
 }
 
 /// A projected screen point stored in the requested precision.

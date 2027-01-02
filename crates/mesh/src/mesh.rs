@@ -91,7 +91,10 @@ pub enum QuadNormal {
     Float(u32),
     /// First of three vectors: fixed normal, page-local pivot and model normal.
     /// The corresponding float position pair holds fixed vertices and offsets.
-    ModelBillboard(u32, DisplayScale),
+    ModelBillboard(u32),
+    /// Displays share their fixed and model normals. The third vector stores
+    /// the angle retained by a constrained billboard instead.
+    DisplayBillboard(u32, DisplayScale),
     DisplayAxis([i8; 3], DisplayScale),
     DisplayFloat(u32, DisplayScale),
 }
@@ -100,6 +103,8 @@ pub enum QuadNormal {
 /// pivot. Offsets and the normal are in camera coordinates (+Z toward the eye).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModelBillboard {
+    /// Stored pitch (vertical) or yaw (horizontal) in degrees; unused for center.
+    pub display_angle: Option<f32>,
     pub pivot: [f32; 3],
     pub offsets: [[f32; 3]; 4],
     pub normal: [f32; 3],
@@ -234,10 +239,17 @@ impl Quad {
         let p = u32::try_from(float_positions.len()).expect("float position index fits u32");
         let n = u32::try_from(float_normals.len()).expect("float normal index fits u32");
         float_positions.extend([vertices.map(|v| v.position), model.offsets]);
-        float_normals.extend([normal, model.pivot, model.normal]);
+        float_normals.extend([normal, model.pivot]);
+        let normal = if let Some(angle) = model.display_angle {
+            float_normals.push([angle, 0., 0.]);
+            QuadNormal::DisplayBillboard(n, DisplayScale::None)
+        } else {
+            float_normals.push(model.normal);
+            QuadNormal::ModelBillboard(n)
+        };
         Self {
             positions: QuadPositions::Float(p),
-            normal: QuadNormal::ModelBillboard(n, DisplayScale::None),
+            normal,
             uvs: vertices.map(|v| v.uv),
             color,
             ao,
@@ -258,7 +270,8 @@ impl Quad {
             QuadNormal::Float(n) | QuadNormal::DisplayFloat(n, _) => {
                 QuadNormal::DisplayFloat(n, scale)
             }
-            QuadNormal::ModelBillboard(n, _) => QuadNormal::ModelBillboard(n, scale),
+            QuadNormal::DisplayBillboard(n, _) => QuadNormal::DisplayBillboard(n, scale),
+            model => model,
         };
         self
     }
@@ -267,21 +280,25 @@ impl Quad {
         match self.normal {
             QuadNormal::DisplayAxis(_, scale)
             | QuadNormal::DisplayFloat(_, scale)
-            | QuadNormal::ModelBillboard(_, scale) => scale,
+            | QuadNormal::DisplayBillboard(_, scale) => scale,
             _ => DisplayScale::None,
         }
     }
 
     pub fn model_billboard(&self, page: &MeshPage) -> Option<ModelBillboard> {
-        let (QuadNormal::ModelBillboard(n, _), QuadPositions::Float(p)) =
-            (&self.normal, &self.positions)
-        else {
+        let n = match self.normal {
+            QuadNormal::ModelBillboard(n) | QuadNormal::DisplayBillboard(n, _) => n as usize,
+            _ => return None,
+        };
+        let QuadPositions::Float(p) = self.positions else {
             return None;
         };
+        let display = matches!(self.normal, QuadNormal::DisplayBillboard(..));
         Some(ModelBillboard {
-            pivot: page.float_normals[*n as usize + 1],
-            offsets: page.float_positions[*p as usize + 1],
-            normal: page.float_normals[*n as usize + 2],
+            display_angle: display.then(|| page.float_normals[n + 2][0]),
+            pivot: page.float_normals[n + 1],
+            offsets: page.float_positions[p as usize + 1],
+            normal: page.float_normals[if display { n } else { n + 2 }],
         })
     }
 
@@ -321,7 +338,8 @@ impl Quad {
             QuadNormal::Axis(axis) | QuadNormal::DisplayAxis(axis, _) => axis.map(f32::from),
             QuadNormal::Float(index)
             | QuadNormal::DisplayFloat(index, _)
-            | QuadNormal::ModelBillboard(index, _) => float_normals[index as usize],
+            | QuadNormal::ModelBillboard(index)
+            | QuadNormal::DisplayBillboard(index, _) => float_normals[index as usize],
         }
     }
 

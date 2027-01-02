@@ -259,25 +259,23 @@ pub(crate) enum FaceMode {
     Fixed,
     Display(DisplayScale),
     Model(ModelBillboard),
-    BlockBillboard {
+    DisplayBillboard {
         pivot: [f64; 3],
+        angle: f32,
         scale: DisplayScale,
     },
 }
 
 impl FaceMode {
-    // Keep the fixed pose for mesh exports and bounds. Only the
-    // camera-facing pose has no surface.
-    pub(crate) const EDGE_ON: Self = Self::Model(ModelBillboard {
-        pivot: [0.; 3],
-        offsets: [[0.; 3]; 4],
-        normal: [0.; 3],
-    });
-
     pub(crate) fn transformed(self, transform: crate::Transform) -> Self {
         match self {
-            Self::BlockBillboard { pivot, scale } => Self::BlockBillboard {
+            Self::DisplayBillboard {
+                pivot,
+                angle,
+                scale,
+            } => Self::DisplayBillboard {
                 pivot: transform.apply_point(pivot),
+                angle,
                 scale,
             },
             other => other,
@@ -287,7 +285,8 @@ impl FaceMode {
     pub(crate) fn model(self, page: [i32; 3], quad: &EntityQuad) -> Option<ModelBillboard> {
         match self {
             Self::Model(model) => Some(model),
-            Self::BlockBillboard { pivot, .. } => Some(ModelBillboard {
+            Self::DisplayBillboard { pivot, angle, .. } => Some(ModelBillboard {
+                display_angle: Some(angle),
                 pivot: std::array::from_fn(|a| (pivot[a] - f64::from(page[a])) as f32),
                 offsets: quad
                     .positions
@@ -410,7 +409,7 @@ impl PageBuilder {
         if quad.billboard != BillboardMode::None {
             packed = packed.with_billboard(quad.billboard);
         }
-        if let FaceMode::Display(scale) | FaceMode::BlockBillboard { scale, .. } = mode
+        if let FaceMode::Display(scale) | FaceMode::DisplayBillboard { scale, .. } = mode
             && scale != DisplayScale::None
         {
             packed = packed.with_display_scale(scale);

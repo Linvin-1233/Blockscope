@@ -116,7 +116,21 @@ pub(crate) fn try_display_quads<E>(
             .unwrap_or(3) as u8;
         DisplayScale::Reduced { shift, thin_axis }
     };
-    let mut emit_flat = |quad| emit(quad, FaceMode::Display(scale));
+    // DisplayRenderer applies pitch, then yaw, around the entity position.
+    // Leave the export pose intact and resolve camera angles at projection.
+    let mode = match billboard {
+        BillboardMode::None => FaceMode::Display(scale),
+        _ => FaceMode::DisplayBillboard {
+            pivot: world,
+            scale,
+            angle: match billboard {
+                BillboardMode::Vertical => entity.rotation[1],
+                BillboardMode::Horizontal => entity.rotation[0],
+                _ => 0.,
+            },
+        },
+    };
+    let mut emit_display = |quad| emit(quad, mode);
     match variant.display_kind {
         DisplayKind::Item => {
             let Some(value) = variant.source.get(&entity.data) else {
@@ -149,7 +163,7 @@ pub(crate) fn try_display_quads<E>(
                 quad.texture = quad.texture.checked_add(item_offset).unwrap_or(NO_TEXTURE);
                 quad.transform(transform);
                 quad.billboard = billboard;
-                emit_flat(quad)?;
+                emit_display(quad)?;
             }
         }
         DisplayKind::Block => {
@@ -164,27 +178,10 @@ pub(crate) fn try_display_quads<E>(
             let transform = transformation
                 .then(orientation)
                 .then(Transform::translation(world));
-            // A collapsed panel or a stack of parallel sprites can keep its
-            // existing facing and UVs. Tilt and shear require a shared pivot.
-            let panel = billboard != BillboardMode::None && is_panel(transformation);
             output.missing_block =
                 !visit_state_quads(&state, materials, transform, false, |mut quad| {
                     quad.billboard = billboard;
-                    // The cofactor normal preserves zero projected area before
-                    // translation and page rounding. On a constrained 3D model
-                    // the camera can still see the sides as it moves.
-                    let mode =
-                        if (panel || billboard == BillboardMode::Center) && quad.normal[2] == 0. {
-                            FaceMode::EDGE_ON
-                        } else if panel || billboard == BillboardMode::None {
-                            FaceMode::Display(scale)
-                        } else {
-                            FaceMode::BlockBillboard {
-                                pivot: world,
-                                scale,
-                            }
-                        };
-                    emit(quad, mode)
+                    emit_display(quad)
                 })?;
         }
         DisplayKind::Text => {
@@ -208,21 +205,11 @@ pub(crate) fn try_display_quads<E>(
                 transform,
                 text_offset,
                 billboard,
-                emit_flat,
+                emit_display,
             )?;
         }
     }
     Ok(output)
-}
-
-fn is_panel(transform: Transform) -> bool {
-    let depth = transform.apply_vector([0., 0., 1.]);
-    if depth == [0.; 3] {
-        return true;
-    }
-    let x = transform.apply_vector([1., 0., 0.]);
-    let y = transform.apply_vector([0., 1., 0.]);
-    depth[0] == 0. && depth[1] == 0. && x[2] == 0. && y[2] == 0. && x[0] * y[0] + x[1] * y[1] == 0.
 }
 
 fn text_options(entity: &Entity) -> TextOptions {
